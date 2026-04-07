@@ -8,6 +8,9 @@
 
 import os
 import csv
+import time
+import builtins
+import sys
 from datetime import datetime
 import sqlite3
 try:
@@ -21,6 +24,42 @@ try:
     HAS_WIN32COM = True
 except ImportError:
     HAS_WIN32COM = False
+
+
+def print(*args, **kwargs):
+    """
+    הדפסה בטוחה גם בסביבות שבהן קידוד הטרמינל לא תומך באימוג'י/יוניקוד.
+    מונע קריסה של תהליך יצירת ה-MDB בגלל UnicodeEncodeError.
+    """
+    try:
+        builtins.print(*args, **kwargs)
+    except UnicodeEncodeError:
+        sep = kwargs.get("sep", " ")
+        end = kwargs.get("end", "\n")
+        file_obj = kwargs.get("file", sys.stdout)
+        flush = kwargs.get("flush", False)
+        text = sep.join(str(a) for a in args)
+        encoding = getattr(file_obj, "encoding", None) or "utf-8"
+        safe_text = text.encode(encoding, errors="ignore").decode(encoding, errors="ignore")
+        builtins.print(safe_text, end=end, file=file_obj, flush=flush)
+
+
+def _safe_remove_file(path, retries=3, delay_sec=2):
+    """מוחק קובץ עם ניסיונות חוזרים במקרה של נעילה זמנית."""
+    if not os.path.exists(path):
+        return True
+    for attempt in range(1, retries + 1):
+        try:
+            os.remove(path)
+            return True
+        except PermissionError as e:
+            print(f"⚠️ הקובץ נעול ({attempt}/{retries}): {path} -> {e}")
+            if attempt < retries:
+                time.sleep(delay_sec)
+        except Exception as e:
+            print(f"❌ שגיאה במחיקת קובץ: {path} -> {e}")
+            return False
+    return False
 
 def create_insurance_files(save_path=None, insurance_data=None, mdb_filename=None):
     """יצירת קבצי נתונים לביטוח"""
@@ -428,7 +467,9 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
         
         # מחיקת קובץ יעד קיים
         if os.path.exists(mdb_path):
-            os.remove(mdb_path)
+            if not _safe_remove_file(mdb_path, retries=4, delay_sec=2):
+                print(f"❌ לא ניתן למחוק קובץ MDB קיים: {mdb_path}")
+                return None
             print("🗑️ מחק קובץ MDB קיים")
         
         # העתקת ה-template
@@ -443,6 +484,16 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             access_app = win32com.client.Dispatch("Access.Application")
             access_app.OpenCurrentDatabase(mdb_path)
             print("✅ פתח קובץ MDB מועתק")
+
+            # ניקוי נתונים קיימים מה-template כדי למנוע תאריכים ישנים (חודש נוכחי)
+            # ולוודא שכל הרשומות החדשות יקבלו את תאריך החודש הבא.
+            db = access_app.CurrentDb()
+            for table_name in ["tblBituachHova_edit", "tblBituachHovaMishari_edit", "tblBituachHovaPrati_edit"]:
+                try:
+                    db.Execute(f"DELETE FROM {table_name}")
+                    print(f"🧹 נוקתה הטבלה: {table_name}")
+                except Exception as e:
+                    print(f"⚠️ שגיאה בניקוי הטבלה {table_name}: {e}")
             
             # הכנסת נתונים לטבלה 1: tblBituachHova_edit (רכב מיוחד)
             nigrar_value = None
@@ -460,7 +511,6 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             
             if nigrar_value is not None or handasi_value is not None or agricalture_value is not None:
                 print("\n🔄 מכניס נתונים לטבלה 1 (רכב מיוחד)...")
-                db = access_app.CurrentDb()
                 recordset = db.OpenRecordset("tblBituachHova_edit")
                 recordset.AddNew()
                 recordset.Fields("EffectiveDate").Value = effective_date
@@ -476,7 +526,6 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             commercial_ages = [17, 21, 24, 40, 50]
             commercial_age_groups = ['17-20', '21-23', '24-39', '40-49', '50- ומעלה']
             
-            db = access_app.CurrentDb()
             recordset2 = db.OpenRecordset("tblBituachHovaMishari_edit")
             
             for i, age in enumerate(commercial_ages):
@@ -561,7 +610,9 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
     try:
         # מחיקת קובץ קיים
         if os.path.exists(mdb_path):
-            os.remove(mdb_path)
+            if not _safe_remove_file(mdb_path, retries=4, delay_sec=2):
+                print(f"❌ לא ניתן למחוק קובץ MDB קיים: {mdb_path}")
+                return None
             print("🗑️ מחק קובץ MDB קיים")
         
         # אתחול COM
