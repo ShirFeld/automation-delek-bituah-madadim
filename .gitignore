@@ -15,6 +15,9 @@ venv/
 dist/
 build/
 
+# Private environment settings (paths, email) — see config_local.example.py
+config_local.py
+
 # Generated / leftover files
 *.mdb
 *.lnk

@@ -6,7 +6,7 @@
 
 לכל מקור: בודקים באתר אם יש נתון חדש ומשווים לקבצים בשרת (P:) ובתיקייה המקומית.
   • הכל תואם           → לא עושים כלום.
-  • יש נתון חדש באתר   → מריצים את הלוגיקה הקיימת (כמו הכפתור בתוכנה), מעבירים ל-the monthly update folder
+  • יש נתון חדש באתר   → מריצים את הלוגיקה הקיימת (כמו הכפתור בתוכנה), מעבירים לתיקיית העדכון החודשי
                          (קובץ KNE מאוחד + PARAM, ראו kne_publisher.py) ושולחים מייל.
   • שגיאה              → שולחים מייל שגיאה (פעם ביום לכל מקור).
 בימים AUTO_CHECK_SKIP_DAYS (12–15) לא עושים כלום.
@@ -60,7 +60,7 @@ class Result:
         self.title = title
         self.lines = lines or []
         self.key = key  # מזהה המצב — מונע שליחת אותו מייל שוב באותו יום
-        # {"kne": ..., "param": ..., "key": ...} — מה להעביר ל-the monthly update folder
+        # {"kne": ..., "param": ..., "key": ...} — מה להעביר לתיקיית העדכון החודשי
         self.publish = publish
 
     def notify_key(self):
@@ -434,6 +434,8 @@ def build_email(results):
 
 
 def send_email(subject, html):
+    if not config.AUTO_CHECK_NOTIFY_EMAIL:
+        raise RuntimeError("AUTO_CHECK_NOTIFY_EMAIL ריק — להגדיר ב-config_local.py")
     import pythoncom
     import win32com.client
     pythoncom.CoInitialize()
@@ -448,10 +450,10 @@ def send_email(subject, html):
         pythoncom.CoUninitialize()
 
 
-# ---------------------------------------------------------------- העברה ל-the monthly update folder
+# ---------------------------------------------------------------- העברה לתיקיית העדכון החודשי
 
 def publish_to_files(result, state):
-    """מעביר את מה שהורד ל-the monthly update folder (קובץ KNE מאוחד + PARAM). פעם אחת לכל עדכון."""
+    """מעביר את מה שהורד לתיקיית העדכון החודשי (קובץ KNE מאוחד + PARAM). פעם אחת לכל עדכון."""
     import kne_publisher
     published = state.setdefault("published", {})
     info = result.publish
@@ -468,7 +470,7 @@ def publish_to_files(result, state):
     log(f"{name}: מעביר ל-{config.UPDATE_MONTH_FILES_PATH}")
     pub = kne_publisher.publish(source, info["kne"], info["param"])
     lines = list(result.lines) if result.status == UPDATED else []
-    lines.append("<b>העברה ל-the monthly update folder:</b>")
+    lines.append(f"<b>העברה ל-{config.UPDATE_MONTH_FILES_PATH}:</b>")
     lines.extend(pub.lines())
 
     if pub.ok:
