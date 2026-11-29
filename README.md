@@ -14,7 +14,7 @@ The interface provides three tabs, each covering a separate data collection work
 | Mandatory car insurance | Israel's Capital Market Authority (CMA) | Insurance tables as images, Microsoft Access databases, and updated insurance parameter files |
 | Economic indices | Israel's Central Bureau of Statistics (CBS) API and US Bureau of Labor Statistics (BLS) | Monthly index files |
 
-Runs are started manually through the desktop interface. Collection tasks run in background threads to keep the interface responsive.
+Each workflow can be started manually through the desktop interface. Fuel and mandatory insurance are also checked and run automatically every day (see [Daily automatic check](#daily-automatic-check)). Collection tasks run in background threads to keep the interface responsive.
 
 ### Fuel price sources
 
@@ -97,7 +97,19 @@ Existing `.dat` files are read from their configured source folders. Updated fil
 
 ## Daily automatic check
 
-`auto_check.py` runs from Windows Task Scheduler at 09:30, 13:00 and 16:30, for fuel and mandatory insurance (`AUTO_CHECK_SOURCES`). Indices are run manually from the application; `--only madadim` checks them on demand. On the days in `AUTO_CHECK_SKIP_DAYS` (12–15, while the monthly release is prepared) the check does nothing.
+`auto_check.py` runs from Windows Task Scheduler (task `UpdateDelek daily check`) three times a day:
+
+| Time | Days |
+|---|---|
+| 09:30 | Every day except the 12th–15th of the month |
+| 13:00 | Every day except the 12th–15th of the month |
+| 16:30 | Every day except the 12th–15th of the month |
+
+- **Workflows:** fuel and mandatory insurance (`AUTO_CHECK_SOURCES`).
+- **Indices:** run manually from the application. `--only madadim` checks them on demand.
+- **Days 12–15** (`AUTO_CHECK_SKIP_DAYS`): the task still starts, but exits at once without checking, downloading or emailing, while the monthly release is prepared.
+
+Manual runs from the application are not affected. Data downloaded manually is moved to the monthly update folder at the next check. Avoid starting a manual run at the scheduled times.
 
 For each workflow it compares the source site with the parameter files on the server (`P:`) and in the local output folder:
 
@@ -147,16 +159,19 @@ The scheduled task runs while the computer is locked, as long as the user is sig
 
 ## Build a Windows executable
 
-An existing PyInstaller specification is included:
+Builds are named by date (`AutoDDMMYY`). `Auto070926V2.spec` is included as a base:
 
-```powershell
-pip install pyinstaller
-pyinstaller Auto070926V2.spec
-```
+1. Copy the spec file to a new name, for example `Auto291126.spec`.
+2. Change both `name=` values in it to the new name.
+3. Build:
 
-The build produces an application folder under `dist`. Keep its supporting files alongside the executable.
+   ```powershell
+   .\.venv\Scripts\python.exe -m PyInstaller --noconfirm Auto291126.spec
+   ```
 
-Builds are named by date (`AutoDDMMYY`). To create a new build, copy the spec file, change both `name=` values to the new name, and point the desktop shortcut to `dist\<name>\<name>.exe`.
+4. Point the desktop shortcut to `dist\<name>\<name>.exe`, with `dist\<name>` as the start folder.
+
+The build produces an application folder under `dist`. Keep its supporting files alongside the executable. Rebuild after every merge that changes the workflows, so the shortcut runs the current code. The daily check does not use the executable: it runs `auto_check.py` from the project folder.
 
 ## Project structure
 
@@ -167,9 +182,12 @@ Builds are named by date (`AutoDDMMYY`). To create a new build, copy the spec fi
 | `UpdateDelek/` | Fuel data collection and file generation |
 | `BituahRechev/` | Insurance data collection, tables, and database generation |
 | `Madadim/` | Economic index collection and monthly file updates |
+| `auto_check.py` | Daily automatic check of fuel and mandatory insurance, and email |
+| `kne_publisher.py` | Moves new data to the monthly update folder (KNE file and PARAM files) |
+| `install_schedule.ps1` | Registers the daily check in Windows Task Scheduler |
 | `requirements.txt` | Python dependencies |
 | `Auto070926V2.spec` | Windows executable packaging configuration |
 
 ## Operational notes
 
-The application depends on external websites and APIs. Changes to their endpoints or page structure may require updates to the collection modules. Workflows are triggered manually through the application.
+The application depends on external websites and APIs. Changes to their endpoints or page structure may require updates to the collection modules. Fuel and mandatory insurance run automatically through the daily check; indices are triggered manually through the application.
