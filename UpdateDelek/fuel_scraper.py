@@ -512,21 +512,26 @@ class ModernFuelScraper:
             if fuel_data and len(fuel_data) > 0:
                 print("נמצאו נתונים אמיתיים מהאתר - משתמש בהם")
                 
-                # שליפת מחיר שירות עצמי מאתר delekulator
-                date_from_data = fuel_data[0]['date']
-                date_parts = date_from_data.split('/')
-                month = int(date_parts[1])
-                year = int(date_parts[2])
-                
-                print("\nשולף מחיר שירות עצמי מאתר delekulator...")
-                self_service_price = self.scrape_self_service_price(month, year)
-                self.self_service_source = "delekulator.co.il"
+                # שליפת מחיר שירות עצמי
+                # delekulator מחזיק מחיר אחד לכל חודש (המחיר מה-1 לחודש).
+                # בעדכון באמצע החודש הוא היה מחזיר את המחיר הישן — לכן במקרה כזה
+                # משתמשים רק במגדל, שמתאים לתאריך «תקף מ» המדויק.
+                effective = _effective_date_from_fuel_data(fuel_data)
+                self_service_price = None
+
+                if effective.day == 1:
+                    print("\nשולף מחיר שירות עצמי מאתר delekulator...")
+                    self_service_price = self.scrape_self_service_price(effective.month, effective.year)
+                    self.self_service_source = "delekulator.co.il"
+                    if not self_service_price:
+                        print("\nלא נמצא ב-delekulator — שולף מחיר שירות עצמי מאתר מגדל...")
+                else:
+                    print(f"\nעדכון באמצע החודש ({effective.strftime('%d/%m/%Y')}) — "
+                          f"מדלגים על delekulator ושולפים ממגדל לפי התאריך המדויק...")
+
                 if not self_service_price:
                     self.self_service_source = "migdal-webpages.energy-apps.org"
-                    print("\nלא נמצא ב-delekulator — שולף מחיר שירות עצמי מאתר מגדל...")
-                    self_service_price = self.get_migdal_self_service_price(
-                        _effective_date_from_fuel_data(fuel_data)
-                    )
+                    self_service_price = self.get_migdal_self_service_price(effective)
                 if self_service_price:
                     print(f"נמצא מחיר שירות עצמי: {self_service_price}")
                 else:

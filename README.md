@@ -23,7 +23,7 @@ The fuel workflow collects five values for the Paz effective date (the "valid fr
 | Value | Source |
 |---|---|
 | Gasoline 98, gasoline 95, diesel, kerosene | Paz price list (HTTP, with Selenium as a fallback) |
-| Gasoline 95 self-service | 1. Delekulator price history, matched by month<br>2. If not found: the Migdal `GetLatestPrice` API, matched to the exact effective date<br>3. If the API request fails: the Migdal fuel calculator page, read with Selenium and matched to the exact effective date |
+| Gasoline 95 self-service | 1. Delekulator price history, matched by month — only when the effective date is the 1st of the month (Delekulator holds one price per month, so a mid-month update skips it)<br>2. If not found, or for a mid-month update: the Migdal `GetLatestPrice` API, matched to the exact effective date<br>3. If the API request fails: the Migdal fuel calculator page, read with Selenium and matched to the exact effective date |
 
 If no self-service price is found for the date, no value is written: the self-service field in `par_dlk.dat` is left empty, and it is not copied from the previous row.
 
@@ -94,6 +94,35 @@ Output folders are created under the configured `BASE_PARAMETERS_PATH`:
 | Indices | `Madadim` | `madadimMMYY.txt` |
 
 Existing `.dat` files are read from their configured source folders. Updated files are written to the local output folders.
+
+## Daily automatic check
+
+`auto_check.py` runs from Windows Task Scheduler at 09:30, 13:00 and 16:30. For each workflow it compares the source site with the parameter files on the server (`P:`) and in the local output folder:
+
+| Workflow | Checked on the site | Compared with |
+|---|---|---|
+| Fuel | Paz "valid from" date and the four prices (HTTP only) | The line for that date in `par_dlk.dat` |
+| Mandatory insurance | Whether `par_rech.dat` has a `00012:` line for next month | Server and local `par_rech.dat` |
+| Indices | Whether CBS has published all 11 indices for the target month (API) | `madadimMMYY.txt`, including the BLS value |
+
+| Result | What happens |
+|---|---|
+| Up to date on the server | Nothing |
+| New data on the site | Runs the existing workflow (same as the button), then emails "update downloaded" |
+| Downloaded locally, not yet on the server | Reminder email, at most once a day |
+| Data not complete yet (CBS still publishing, insurance below 37/37) | No files are written; tries again at the next check. Values are never invented |
+| Error | Error email, at most once a day per workflow |
+
+A missing self-service fuel price or BLS value is left empty and retried in the next checks (self-service for up to `DELEK_SELF_SERVICE_RETRY_DAYS` after the effective date).
+
+Email goes through the installed Outlook to `AUTO_CHECK_NOTIFY_EMAIL`. Set `AUTO_RUN_UPDATES = False` in `config.py` to get an email only, without running. Logs, state and backups of the local `.dat` files are written under `AUTO_CHECK_PATH`.
+
+```powershell
+.\.venv\Scripts\python.exe auto_check.py --check-only --no-email   # check only, print instead of email
+powershell -ExecutionPolicy Bypass -File .\install_schedule.ps1     # register / refresh the scheduled task
+```
+
+The scheduled task runs while the computer is locked, as long as the user is signed in. A run missed while the computer was off starts when it is back on.
 
 ## Build a Windows executable
 
