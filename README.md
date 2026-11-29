@@ -97,28 +97,49 @@ Existing `.dat` files are read from their configured source folders. Updated fil
 
 ## Daily automatic check
 
-`auto_check.py` runs from Windows Task Scheduler at 09:30, 13:00 and 16:30. For each workflow it compares the source site with the parameter files on the server (`P:`) and in the local output folder:
+`auto_check.py` runs from Windows Task Scheduler at 09:30, 13:00 and 16:30, for fuel and mandatory insurance (`AUTO_CHECK_SOURCES`). Indices are run manually from the application; `--only madadim` checks them on demand. On the days in `AUTO_CHECK_SKIP_DAYS` (12–15, while the monthly release is prepared) the check does nothing.
+
+For each workflow it compares the source site with the parameter files on the server (`P:`) and in the local output folder:
 
 | Workflow | Checked on the site | Compared with |
 |---|---|---|
 | Fuel | Paz "valid from" date and the four prices (HTTP only) | The line for that date in `par_dlk.dat` |
 | Mandatory insurance | Whether `par_rech.dat` has a `00012:` line for next month | Server and local `par_rech.dat` |
-| Indices | Whether CBS has published all 11 indices for the target month (API) | `madadimMMYY.txt`, including the BLS value |
 
 | Result | What happens |
 |---|---|
 | Up to date on the server | Nothing |
-| New data on the site | Runs the existing workflow (same as the button), then emails "update downloaded" |
-| Downloaded locally, not yet on the server | Reminder email, at most once a day |
-| Data not complete yet (CBS still publishing, insurance below 37/37) | No files are written; tries again at the next check. Values are never invented |
+| New data on the site | Runs the existing workflow (same as the button), moves it to the monthly update folder (below), then emails what was done |
+| Downloaded locally, not yet on the server | Moved to the monthly update folder if it is not there yet; otherwise nothing |
+| Data not complete yet (insurance below 37/37) | No files are written; tries again at the next check. Values are never invented |
 | Error | Error email, at most once a day per workflow |
 
-A missing self-service fuel price or BLS value is left empty and retried in the next checks (self-service for up to `DELEK_SELF_SERVICE_RETRY_DAYS` after the effective date).
+A missing self-service fuel price is left empty and retried in the next checks for up to `DELEK_SELF_SERVICE_RETRY_DAYS` after the effective date. The fuel row is moved to the monthly update folder only once it is complete, or once that period has passed.
+
+### Monthly update folder
+
+`kne_publisher.py` moves new data to `UPDATE_MONTH_FILES_PATH` (`UpdateMonth\Files`):
+
+1. **KNE file name:** `kneMMYY.mdb`. Up to day `KNE_MONTH_SWITCH_DAY` (15) it is the current month, after that the next month.
+2. **Base file:**
+   - The file with that name in `Files`, if there is one.
+   - Otherwise, a copy of the single Access file in `FILES_RELEASED_PATH`. That folder is only read and copied from, never changed.
+   - Otherwise, the local fuel KNE file (or the empty fuel template).
+3. **Rows:** rows from the fuel table and the three insurance tables are added. A table that does not exist is created with the same structure. Rows for a date that is already in the table are not added; if their values differ, the email says so.
+4. **PARAM file:** `par_dlk.dat` / `par_rech.dat` is copied to `Files`.
+5. **Safety:**
+   - All changes are made on a local copy, and the file in `Files` is replaced only at the end.
+   - A file being replaced in `Files` is first backed up under `AUTO_CHECK_PATH\backup`, and the email lists it.
+   - The process stops and emails exactly what was done if:
+     - `Files` holds an Access file for another month,
+     - the target file is open, or
+     - the released file name does not match the month.
 
 Email goes through the installed Outlook to `AUTO_CHECK_NOTIFY_EMAIL`. Set `AUTO_RUN_UPDATES = False` in `config.py` to get an email only, without running. Logs, state and backups of the local `.dat` files are written under `AUTO_CHECK_PATH`.
 
 ```powershell
 .\.venv\Scripts\python.exe auto_check.py --check-only --no-email   # check only, print instead of email
+.\.venv\Scripts\python.exe auto_check.py --ignore-skip-days        # run also on days 12–15
 powershell -ExecutionPolicy Bypass -File .\install_schedule.ps1     # register / refresh the scheduled task
 ```
 

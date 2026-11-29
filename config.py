@@ -116,6 +116,19 @@ AUTO_CHECK_PATH = os.path.join(BASE_PARAMETERS_PATH, "auto_check")
 # כמה ימים אחרי תאריך «תקף מ» של הדלק ממשיכים לנסות להשלים מחיר שירות עצמי חסר
 DELEK_SELF_SERVICE_RETRY_DAYS = 3
 
+# מה הבדיקה היומית מריצה (מדדים — ידני בינתיים, לא בבדיקה היומית)
+AUTO_CHECK_SOURCES = ("fuel", "insurance")
+
+# ימים בחודש שבהם הבדיקה היומית לא עושה כלום (הכנת העלאה לפרודקשן)
+AUTO_CHECK_SKIP_DAYS = (12, 13, 14, 15)
+
+# העברה לעדכון החודשי: קבצי PARAM + קובץ KNE מאוחד (דלק + ביטוח חובה)
+UPDATE_MONTH_FILES_PATH = r"P:\kolnatun\UpdateBasedOnXML\UpdateMonth\Files"
+# קבצים שיצאו ללקוחות — רק קריאה והעתקה, אף פעם לא עורכים / מוחקים / מעבירים
+FILES_RELEASED_PATH = r"P:\kolnatun\UpdateBasedOnXML\Files_released"
+# שם קובץ ה-KNE: עד היום הזה בחודש (כולל) — החודש הנוכחי, אחריו — החודש הבא
+KNE_MONTH_SWITCH_DAY = 15
+
 
 # פונקציות עזר
 
