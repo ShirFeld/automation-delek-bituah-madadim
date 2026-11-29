@@ -47,6 +47,7 @@ Python · Tkinter · Requests · Selenium · Beautiful Soup · curl_cffi · Micr
 - Google Chrome for Selenium-based collection.
 - Internet access to the external data sources.
 - Existing parameter files for workflows that update `par_dlk.dat` and `par_rech.dat`.
+- Microsoft Outlook, signed in, for the daily check emails.
 
 ## Install and run
 
@@ -114,7 +115,7 @@ Existing `.dat` files are read from their configured source folders. Updated fil
 
 Manual runs from the application are not affected. Data downloaded manually is moved to the monthly update folder at the next check. Avoid starting a manual run at the scheduled times.
 
-For each workflow it compares the source site with the parameter files on the server (`P:`) and in the local output folder:
+For each workflow it compares the source site with the parameter files in the source folders (`DELEK_PARAM_SOURCE_PATH`, `BITUAH_RECHEV_PARAM_SOURCE_PATH`) and in the local output folders:
 
 | Workflow | Checked on the site | Compared with |
 |---|---|---|
@@ -137,16 +138,16 @@ A missing self-service fuel price is left empty and retried in the next checks f
 
 1. **KNE file name:** `kneMMYY.mdb`. Up to day `KNE_MONTH_SWITCH_DAY` (15) it is the current month, after that the next month.
 2. **Base file:**
-   - The file with that name in `Files`, if there is one.
+   - The file with that name in the monthly update folder, if there is one.
    - Otherwise, a copy of the single Access file in the released files folder (`FILES_RELEASED_PATH`). That folder is only read and copied from, never changed.
    - Otherwise, the local fuel KNE file (or the empty fuel template).
 3. **Rows:** rows from the fuel table and the three insurance tables are added. A table that does not exist is created with the same structure. Rows for a date that is already in the table are not added; if their values differ, the email says so.
-4. **PARAM file:** `par_dlk.dat` / `par_rech.dat` is copied to `Files`.
+4. **PARAM file:** `par_dlk.dat` / `par_rech.dat` is copied to the monthly update folder.
 5. **Safety:**
-   - All changes are made on a local copy, and the file in `Files` is replaced only at the end.
-   - A file being replaced in `Files` is first backed up under `AUTO_CHECK_PATH\backup`, and the email lists it.
+   - All changes are made on a local copy, and the file in the monthly update folder is replaced only at the end.
+   - A file being replaced in the monthly update folder is first backed up under `AUTO_CHECK_PATH\backup`, and the email lists it.
    - The process stops and emails exactly what was done if:
-     - `Files` holds an Access file for another month,
+     - the monthly update folder holds an Access file for another month,
      - the target file is open, or
      - the released file name does not match the month.
 
