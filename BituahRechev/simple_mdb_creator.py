@@ -319,7 +319,8 @@ def create_insurance_files(save_path=None, insurance_data=None, mdb_filename=Non
     try:
         # אם לא סופק נתיב, נשתמש בנתיב הנכון
         if save_path is None:
-            save_path = r"C:\Users\shir.feldman\Desktop\parametrsUpdate\BituahRechev"
+            import config
+            save_path = config.BITUAH_RECHEV_OUTPUT_PATH
 
         scraped_count = count_scraped_insurance_prices(insurance_data)
         if not has_sufficient_insurance_data(insurance_data):

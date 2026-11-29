@@ -58,13 +58,16 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Before running, update these settings in `config.py` to match your environment:
+Environment-specific settings (server paths, email) are kept out of the repository. Copy `config_local.example.py` to `config_local.py` and fill it in; `config_local.py` is listed in `.gitignore`. Any setting it leaves out takes its default from `config.py`.
 
 | Setting | Purpose |
 |---|---|
-| `BASE_PARAMETERS_PATH` | Base folder for generated output files |
+| `BASE_PARAMETERS_PATH` | Base folder for generated output files (default: `Desktop\parametrsUpdate` of the current user) |
 | `DELEK_PARAM_SOURCE_PATH` | Folder containing the existing `par_dlk.dat` fuel parameter file |
 | `BITUAH_RECHEV_PARAM_SOURCE_PATH` | Folder containing the existing `par_rech.dat` insurance parameter file |
+| `UPDATE_MONTH_FILES_PATH` | Monthly update folder that the daily check fills |
+| `FILES_RELEASED_PATH` | Folder of files already released, read and copied only |
+| `AUTO_CHECK_NOTIFY_EMAIL` | Recipient of the daily check emails |
 
 The source parameter files are environment-specific inputs and are not included in the repository.
 
@@ -130,12 +133,12 @@ A missing self-service fuel price is left empty and retried in the next checks f
 
 ### Monthly update folder
 
-`kne_publisher.py` moves new data to `UPDATE_MONTH_FILES_PATH` (`UpdateMonth\Files`):
+`kne_publisher.py` moves new data to the monthly update folder (`UPDATE_MONTH_FILES_PATH`):
 
 1. **KNE file name:** `kneMMYY.mdb`. Up to day `KNE_MONTH_SWITCH_DAY` (15) it is the current month, after that the next month.
 2. **Base file:**
    - The file with that name in `Files`, if there is one.
-   - Otherwise, a copy of the single Access file in `FILES_RELEASED_PATH`. That folder is only read and copied from, never changed.
+   - Otherwise, a copy of the single Access file in the released files folder (`FILES_RELEASED_PATH`). That folder is only read and copied from, never changed.
    - Otherwise, the local fuel KNE file (or the empty fuel template).
 3. **Rows:** rows from the fuel table and the three insurance tables are added. A table that does not exist is created with the same structure. Rows for a date that is already in the table are not added; if their values differ, the email says so.
 4. **PARAM file:** `par_dlk.dat` / `par_rech.dat` is copied to `Files`.
@@ -179,6 +182,7 @@ The build produces an application folder under `dist`. Keep its supporting files
 |---|---|
 | `main_app.py` | Tkinter interface and workflow execution |
 | `config.py` | Paths, source URLs, file naming, and date settings |
+| `config_local.example.py` | Template for `config_local.py`, the private environment settings (not tracked) |
 | `UpdateDelek/` | Fuel data collection and file generation |
 | `BituahRechev/` | Insurance data collection, tables, and database generation |
 | `Madadim/` | Economic index collection and monthly file updates |

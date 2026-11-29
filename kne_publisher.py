@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 
 """
-העברת נתוני דלק / ביטוח חובה לעדכון החודשי (UpdateMonth\\Files).
+העברת נתוני דלק / ביטוח חובה לתיקיית העדכון החודשי (config.UPDATE_MONTH_FILES_PATH).
 
 1. קובץ ה-KNE של החודש (kneMMYY.mdb — עד ה-15 בחודש החודש הנוכחי, אחריו החודש הבא):
    • כבר יש ב-Files קובץ בשם הנכון      → מוסיפים אליו.
-   • אחרת, יש קובץ Access ב-Files_released → מעתיקים אותו (רק קריאה והעתקה) ומוסיפים.
+   • אחרת, יש קובץ Access בתיקיית הקבצים שיצאו ללקוחות (FILES_RELEASED_PATH) → מעתיקים אותו (רק קריאה והעתקה) ומוסיפים.
    • אחרת                                 → מתחילים מקובץ ה-KNE של הדלק (או מה-template).
    • יש ב-Files קובץ Access בשם אחר        → לא נוגעים, עוצרים ומדווחים.
 2. מוסיפים את השורות מטבלאות הדלק / ביטוח חובה. שורות של תאריך שכבר קיים בטבלה לא נוספות;
@@ -14,7 +14,7 @@
 3. מעתיקים את par_dlk.dat / par_rech.dat ל-Files (קובץ קיים שונה — מגובה קודם).
 
 כל העבודה נעשית על עותק מקומי, והקובץ ב-Files מוחלף רק בסוף, אחרי שהכל הצליח.
-בתיקייה Files_released לא כותבים, לא מוחקים ולא מעבירים שום דבר.
+בתיקיית הקבצים שיצאו ללקוחות לא כותבים, לא מוחקים ולא מעבירים שום דבר.
 """
 
 import filecmp
@@ -237,7 +237,7 @@ def publish(source, kne_source, param_source, today=None):
     released_dir = config.FILES_RELEASED_PATH
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     work_dir = os.path.join(config.AUTO_CHECK_PATH, "work", f"{stamp}_{source}")
-    backup_dir = os.path.join(config.AUTO_CHECK_PATH, "backup", stamp, "UpdateMonth_Files")
+    backup_dir = os.path.join(config.AUTO_CHECK_PATH, "backup", stamp, "update_month")
     name = kne_name(today)
     target = os.path.join(files_dir, name)
     stage = "בדיקות מקדימות"
@@ -283,7 +283,7 @@ def publish(source, kne_source, param_source, today=None):
             else:
                 template = os.path.join(config.DELEK_OUTPUT_PATH, "kne.mdb")
                 if not os.path.isfile(template):
-                    raise PublishError(f"אין קובץ KNE ב-Files / Files_released, וה-template לא נמצא: {template}")
+                    raise PublishError(f"אין קובץ KNE בתיקיית העדכון החודשי או בתיקיית הקבצים שיצאו ללקוחות, וה-template לא נמצא: {template}")
                 shutil.copy2(template, work)
                 result.step(f"בסיס: אין עדיין KNE לחודש ואין KNE של דלק — התחלתי מה-template ({template})")
 

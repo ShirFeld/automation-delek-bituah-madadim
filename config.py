@@ -8,8 +8,21 @@
 
 import os
 
+# הגדרות פרטיות לסביבה (נתיבי שרת, מייל) נמצאות ב-config_local.py, שלא נכנס ל-git.
+# להתקנה חדשה: להעתיק את config_local.example.py ל-config_local.py ולמלא.
+try:
+    import config_local as _local
+except ImportError:
+    _local = None
+
+
+def _setting(name, default):
+    return getattr(_local, name, default)
+
+
 # תיקיית הבסיס לכל הפרמטרים
-BASE_PARAMETERS_PATH = r"C:\Users\shir.feldman\Desktop\parametrsUpdate"
+BASE_PARAMETERS_PATH = _setting(
+    "BASE_PARAMETERS_PATH", os.path.join(os.path.expanduser("~"), "Desktop", "parametrsUpdate"))
 
 # תיקיית יעד לקבצי מדדים
 MADADIM_OUTPUT_PATH = os.path.join(BASE_PARAMETERS_PATH, "Madadim")
@@ -24,7 +37,7 @@ MADADIM_FILENAME_FORMAT = "madadim{month:02d}{year:02d}.txt"
 BITUAH_RECHEV_OUTPUT_PATH = os.path.join(BASE_PARAMETERS_PATH, "BituahRechev")
 
 # נתיב מקור לקובץ par_rech.dat (לקריאה)
-BITUAH_RECHEV_PARAM_SOURCE_PATH = r"p:\kolnatun\updates\paramPro"
+BITUAH_RECHEV_PARAM_SOURCE_PATH = _setting("BITUAH_RECHEV_PARAM_SOURCE_PATH", r"P:\path\to\params")
 BITUAH_RECHEV_PARAM_SOURCE_FILE = os.path.join(BITUAH_RECHEV_PARAM_SOURCE_PATH, "par_rech.dat")
 
 # פורמט שם קובץ תמונת טבלאות: insurance_tables_YYYYMMDD_HHMMSS.png
@@ -38,7 +51,7 @@ BITUAH_RECHEV_MDB_FILENAME_FORMAT = "insurance_data_{timestamp}.mdb"
 DELEK_OUTPUT_PATH = os.path.join(BASE_PARAMETERS_PATH, "DELEK")
 
 # נתיב מקור לקובץ par_dlk.dat (לקריאה)
-DELEK_PARAM_SOURCE_PATH = r"p:\kolnatun\updates\paramPro"
+DELEK_PARAM_SOURCE_PATH = _setting("DELEK_PARAM_SOURCE_PATH", r"P:\path\to\params")
 DELEK_PARAM_SOURCE_FILE = os.path.join(DELEK_PARAM_SOURCE_PATH, "par_dlk.dat")
 
 # פורמט שם קובץ טקסט: DDMMYY.txt
@@ -104,7 +117,7 @@ MIGDAL_FUEL_API_URL = "https://migdal-api.energy-apps.org/api/FuelPrice/GetLates
 # בדיקה יומית אוטומטית (auto_check.py)
 
 # כתובת לקבלת עדכונים מהבדיקה היומית (נשלח דרך Outlook)
-AUTO_CHECK_NOTIFY_EMAIL = "shir.feldman@hashavim.co.il"
+AUTO_CHECK_NOTIFY_EMAIL = _setting("AUTO_CHECK_NOTIFY_EMAIL", "")
 
 # True = כשנמצא עדכון באתר — מריצים אוטומטית ושולחים מייל אחרי.
 # False = רק שולחים מייל שצריך להריץ.
@@ -122,10 +135,10 @@ AUTO_CHECK_SOURCES = ("fuel", "insurance")
 # ימים בחודש שבהם הבדיקה היומית לא עושה כלום (הכנת העלאה לפרודקשן)
 AUTO_CHECK_SKIP_DAYS = (12, 13, 14, 15)
 
-# העברה לעדכון החודשי: קבצי PARAM + קובץ KNE מאוחד (דלק + ביטוח חובה)
-UPDATE_MONTH_FILES_PATH = r"P:\kolnatun\UpdateBasedOnXML\UpdateMonth\Files"
-# קבצים שיצאו ללקוחות — רק קריאה והעתקה, אף פעם לא עורכים / מוחקים / מעבירים
-FILES_RELEASED_PATH = r"P:\kolnatun\UpdateBasedOnXML\Files_released"
+# תיקיית העדכון החודשי: קבצי PARAM + קובץ KNE מאוחד (דלק + ביטוח חובה)
+UPDATE_MONTH_FILES_PATH = _setting("UPDATE_MONTH_FILES_PATH", r"P:\path\to\monthly_update")
+# תיקיית הקבצים שיצאו ללקוחות — רק קריאה והעתקה, אף פעם לא עורכים / מוחקים / מעבירים
+FILES_RELEASED_PATH = _setting("FILES_RELEASED_PATH", r"P:\path\to\released")
 # שם קובץ ה-KNE: עד היום הזה בחודש (כולל) — החודש הנוכחי, אחריו — החודש הבא
 KNE_MONTH_SWITCH_DAY = 15
 
