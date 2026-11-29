@@ -101,6 +101,22 @@ MIGDAL_FUEL_URL = "https://migdal-webpages.energy-apps.org/fuelCalculator"
 MIGDAL_FUEL_API_URL = "https://migdal-api.energy-apps.org/api/FuelPrice/GetLatestPrice"
 
 
+# בדיקה יומית אוטומטית (auto_check.py)
+
+# כתובת לקבלת עדכונים מהבדיקה היומית (נשלח דרך Outlook)
+AUTO_CHECK_NOTIFY_EMAIL = "shir.feldman@hashavim.co.il"
+
+# True = כשנמצא עדכון באתר — מריצים אוטומטית ושולחים מייל אחרי.
+# False = רק שולחים מייל שצריך להריץ.
+AUTO_RUN_UPDATES = True
+
+# תיקייה ללוגים, קובץ מצב וגיבויים של הבדיקה היומית
+AUTO_CHECK_PATH = os.path.join(BASE_PARAMETERS_PATH, "auto_check")
+
+# כמה ימים אחרי תאריך «תקף מ» של הדלק ממשיכים לנסות להשלים מחיר שירות עצמי חסר
+DELEK_SELF_SERVICE_RETRY_DAYS = 3
+
+
 # פונקציות עזר
 
 def ensure_directories_exist():

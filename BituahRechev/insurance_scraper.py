@@ -523,10 +523,12 @@ class InsuranceScraper:
     def scrape_special_vehicle_data(self):
         return self._scrape_special()
 
-    def scrape_all_insurance_data(self, update_callback=None, display_callback=None):
+    def scrape_all_insurance_data(self, update_callback=None, display_callback=None, require_complete=False):
         """
         פונקציה מקיפה שמבצעת את כל תהליך השליפה והשמירה
         דומה ל-scrape_fuel_prices ב-fuel_scraper
+        require_complete=True (הבדיקה האוטומטית): אם לא נשלפו כל 37 התרחישים —
+        לא יוצרים קבצים בכלל, ומחכים לניסיון הבא.
         """
         results = {
             'private_success': 0,
@@ -609,6 +611,15 @@ class InsuranceScraper:
                 if update_callback:
                     update_callback(f"אין נתונים: {scraped_count}/37")
                 results['insufficient_data'] = True
+                results['scraped_count'] = scraped_count
+                return results
+
+            if require_complete and scraped_count < 37:
+                msg = f"נתונים חלקיים ({scraped_count}/37) - לא יוצרים קבצים, מחכים לניסיון הבא"
+                print(f"WARNING: {msg}")
+                if display_callback:
+                    display_callback(f"WARNING: {msg}")
+                results['incomplete'] = True
                 results['scraped_count'] = scraped_count
                 return results
 
