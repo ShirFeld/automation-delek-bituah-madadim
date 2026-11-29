@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 
 """
-בדיקה יומית אוטומטית — דלק, ביטוח חובה ומדדים.
+בדיקה יומית אוטומטית — דלק וביטוח חובה (מדדים — רק עם --only madadim).
 
 לכל מקור: בודקים באתר אם יש נתון חדש ומשווים לקבצים בשרת (P:) ובתיקייה המקומית.
   • הכל תואם           → לא עושים כלום.
-  • יש נתון חדש באתר   → מריצים את הלוגיקה הקיימת (כמו הכפתור בתוכנה) ושולחים מייל.
-  • הורד מקומית, אבל עוד לא בשרת → שולחים תזכורת (פעם ביום).
+  • יש נתון חדש באתר   → מריצים את הלוגיקה הקיימת (כמו הכפתור בתוכנה), מעבירים ל-the monthly update folder
+                         (קובץ KNE מאוחד + PARAM, ראו kne_publisher.py) ושולחים מייל.
   • שגיאה              → שולחים מייל שגיאה (פעם ביום לכל מקור).
+בימים AUTO_CHECK_SKIP_DAYS (12–15) לא עושים כלום.
 
 הרצה:
   python auto_check.py                  בדיקה + הרצה + מייל (כמו במשימה המתוזמנת)
@@ -53,12 +54,14 @@ ERROR = "error"
 
 
 class Result:
-    def __init__(self, source, status, title, lines=None, key=""):
+    def __init__(self, source, status, title, lines=None, key="", publish=None):
         self.source = source
         self.status = status
         self.title = title
         self.lines = lines or []
         self.key = key  # מזהה המצב — מונע שליחת אותו מייל שוב באותו יום
+        # {"kne": ..., "param": ..., "key": ...} — מה להעביר ל-the monthly update folder
+        self.publish = publish
 
     def notify_key(self):
         return f"{self.status}|{self.key}"
@@ -210,6 +213,8 @@ def check_fuel(auto_run):
             return row.get("atzmai") is not None or allow_empty_atzmai
 
         local_path = os.path.join(config.DELEK_OUTPUT_PATH, "par_dlk.dat")
+        kne_path = os.path.join(config.DELEK_OUTPUT_PATH, f"kne{effective:%d%m%y}.mdb")
+        publish = {"kne": kne_path, "param": local_path, "key": date_key}
         server_lines = read_lines(config.DELEK_PARAM_SOURCE_FILE)
         server_row = _find_par_dlk_line(server_lines, date_key)
         local_row = _find_par_dlk_line(read_lines(local_path), date_key)
@@ -222,7 +227,7 @@ def check_fuel(auto_run):
                      f"אבל עוד לא מופיעים ב-{config.DELEK_PARAM_SOURCE_FILE}."]
             if server_lines is None:
                 lines.append("שימי לב: לא הצלחתי לגשת לשרת (P:).")
-            return Result("fuel", PENDING, "הורד, מחכה להעלאה לשרת", lines, key=date_key)
+            return Result("fuel", PENDING, "הורד, מחכה להעלאה לשרת", lines, key=date_key, publish=publish)
 
         price_lines = [f"{FUEL_LABELS[n]}: {site.get(n, 0) / 100:.2f} ₪" for n, _ in FUEL_COLUMNS]
         if not auto_run:
@@ -243,8 +248,13 @@ def check_fuel(auto_run):
                            (f"{atzmai / 100:.2f} ₪ (מקור: {getattr(scraper, 'self_service_source', '')})"
                             if atzmai else "לא נמצא — השדה נשאר ריק, אנסה שוב בבדיקות הבאות"))
         price_lines.append(f"נשמר ב: {config.DELEK_OUTPUT_PATH}")
+        if not atzmai and not allow_empty_atzmai:
+            # מעבירים ל-Files רק שורה שלמה — אחרת השורה תיכנס ל-KNE בלי שירות עצמי ולא תתעדכן
+            price_lines.append("ההעתקה ל-Files תתבצע כשיימצא מחיר שירות עצמי "
+                               f"(או אחרי {getattr(config, 'DELEK_SELF_SERVICE_RETRY_DAYS', 3)} ימים, עם שדה ריק).")
+            publish = None
         return Result("fuel", UPDATED, f"הורד מחירון חדש מ-{effective:%d/%m/%Y}", price_lines,
-                      key=f"{date_key}|{bool(atzmai)}")
+                      key=f"{date_key}|{bool(atzmai)}", publish=publish)
     finally:
         scraper.close_driver()
         try:
@@ -268,6 +278,8 @@ def check_insurance(auto_run):
     target_label = next_month.strftime("%m/%Y")
 
     local_path = os.path.join(config.BITUAH_RECHEV_OUTPUT_PATH, "par_rech.dat")
+    kne_path = os.path.join(config.BITUAH_RECHEV_OUTPUT_PATH, f"kne{next_month:%m%y}.mdb")
+    publish = {"kne": kne_path, "param": local_path, "key": target}
     server_lines = read_lines(config.BITUAH_RECHEV_PARAM_SOURCE_FILE)
     server_months = _par_rech_months(server_lines)
     local_months = _par_rech_months(read_lines(local_path))
@@ -279,7 +291,7 @@ def check_insurance(auto_run):
                  f"אבל עוד לא מופיע ב-{config.BITUAH_RECHEV_PARAM_SOURCE_FILE}."]
         if server_lines is None:
             lines.append("שימי לב: לא הצלחתי לגשת לשרת (P:).")
-        return Result("insurance", PENDING, "הורד, מחכה להעלאה לשרת", lines, key=target)
+        return Result("insurance", PENDING, "הורד, מחכה להעלאה לשרת", lines, key=target, publish=publish)
     if not auto_run:
         return Result("insurance", NEEDS_RUN, f"אין עדיין נתונים ל-{target_label} — צריך להריץ", key=target)
 
@@ -313,7 +325,10 @@ def check_insurance(auto_run):
         if path:
             lines.append(f"{label}: {path}")
     lines.append(f"par_rech.dat: {local_path}")
-    return Result("insurance", UPDATED, f"הורד ביטוח חובה ל-{target_label}", lines, key=target)
+    if results.get("mdb_path"):
+        publish["kne"] = results["mdb_path"]
+    return Result("insurance", UPDATED, f"הורד ביטוח חובה ל-{target_label}", lines, key=target,
+                  publish=publish)
 
 
 # ---------------------------------------------------------------- מדדים
@@ -433,6 +448,41 @@ def send_email(subject, html):
         pythoncom.CoUninitialize()
 
 
+# ---------------------------------------------------------------- העברה ל-the monthly update folder
+
+def publish_to_files(result, state):
+    """מעביר את מה שהורד ל-the monthly update folder (קובץ KNE מאוחד + PARAM). פעם אחת לכל עדכון."""
+    import kne_publisher
+    published = state.setdefault("published", {})
+    info = result.publish
+    source = result.source
+    name = SOURCE_NAMES[source]
+
+    if published.get(source) == info["key"]:
+        if result.status == PENDING:
+            # כבר הועבר ל-Files — מחכים להעלאה, אין צורך בתזכורת
+            log(f"{name}: כבר הועבר ל-Files — מחכה להעלאה")
+            return Result(source, OK, "הועבר ל-Files, מחכה להעלאה", key=result.key)
+        return result
+
+    log(f"{name}: מעביר ל-{config.UPDATE_MONTH_FILES_PATH}")
+    pub = kne_publisher.publish(source, info["kne"], info["param"])
+    lines = list(result.lines) if result.status == UPDATED else []
+    lines.append("<b>העברה ל-the monthly update folder:</b>")
+    lines.extend(pub.lines())
+
+    if pub.ok:
+        published[source] = info["key"]
+        title = result.title if result.status == UPDATED else "הנתונים הועברו ל-Files"
+        if pub.kne_path:
+            title += f" — הערכים החדשים ב-{os.path.basename(pub.kne_path)} ב-Files"
+        return Result(source, UPDATED, title, lines, key=f"{result.key}|files")
+
+    head = "הנתונים הורדו, אבל ההעברה ל-Files נעצרה" if result.status == UPDATED \
+        else "ההעברה ל-Files נעצרה"
+    return Result(source, ERROR, head, lines + ["אנסה שוב בבדיקה הבאה."], key=f"files|{info['key']}")
+
+
 # ---------------------------------------------------------------- ראשי
 
 def run(sources, auto_run, email):
@@ -449,6 +499,9 @@ def run(sources, auto_run, email):
             traceback.print_exc()
             result = Result(source, ERROR, "הבדיקה נכשלה", [f"{type(e).__name__}: {e}"], key=type(e).__name__)
         log(f"{SOURCE_NAMES[source]}: {result.status} — {result.title}")
+
+        if result.publish and auto_run:
+            result = publish_to_files(result, state)
 
         # OK, ומדדים שעוד לא פורסמו (מצב רגיל רוב החודש) — בלי מייל
         if result.status == OK or (result.status == WAITING and source == "madadim"):
@@ -490,6 +543,8 @@ def main():
     parser.add_argument("--check-only", action="store_true", help="רק בדיקה, בלי להריץ עדכונים")
     parser.add_argument("--no-email", action="store_true", help="מדפיס את המייל במקום לשלוח")
     parser.add_argument("--only", choices=SOURCES, action="append", help="מקור מסוים (אפשר כמה פעמים)")
+    parser.add_argument("--ignore-skip-days", action="store_true",
+                        help="להריץ גם בימים שבהם הבדיקה מושבתת (AUTO_CHECK_SKIP_DAYS)")
     args = parser.parse_args()
 
     os.makedirs(LOG_DIR, exist_ok=True)
@@ -518,12 +573,17 @@ def main():
         sys.stderr = Tee(sys.__stderr__, log_file)
 
     log(f"########## בדיקה יומית התחילה ({' '.join(sys.argv[1:]) or 'רגילה'}) ##########")
+    skip_days = getattr(config, "AUTO_CHECK_SKIP_DAYS", ())
+    if datetime.now().day in skip_days and not args.ignore_skip_days:
+        log(f"היום ה-{datetime.now().day} בחודש — הבדיקה מושבתת בימים {', '.join(map(str, skip_days))}. יוצאים.")
+        return
     if not acquire_lock():
         log("בדיקה אחרת כבר רצה — יוצאים")
         return
     try:
         auto_run = getattr(config, "AUTO_RUN_UPDATES", True) and not args.check_only
-        run(args.only or list(SOURCES), auto_run=auto_run, email=not args.no_email)
+        sources = args.only or list(getattr(config, "AUTO_CHECK_SOURCES", SOURCES))
+        run(sources, auto_run=auto_run, email=not args.no_email)
     finally:
         release_lock()
         log("########## בדיקה יומית הסתיימה ##########")
