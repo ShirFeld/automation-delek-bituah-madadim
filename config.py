@@ -142,6 +142,12 @@ FILES_RELEASED_PATH = _setting("FILES_RELEASED_PATH", r"P:\path\to\released")
 # שם קובץ ה-KNE: עד היום הזה בחודש (כולל) — החודש הנוכחי, אחריו — החודש הבא
 KNE_MONTH_SWITCH_DAY = 15
 
+# קובץ ה-SRV: אחרי שה-KNE וה-PARAM הועברו ל-Files, מורידים אותו (הקישור הראשון בדף Download Srv.html)
+# ומעדכנים בו את התאריך והשעה של השורה הראשונה, של ה-KNE ושל קובצי ה-PARAM שהתעדכנו
+SRV_DOWNLOAD_URL = _setting("SRV_DOWNLOAD_URL", "")
+SRV_FILENAME = "srvfiles.xml"
+SRV_TIME = "12:00:00"
+
 
 # פונקציות עזר
 
