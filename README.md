@@ -101,19 +101,17 @@ Existing `.dat` files are read from their configured source folders. Updated fil
 
 ## Daily automatic check
 
-`auto_check.py` runs from Windows Task Scheduler (task `UpdateDelek daily check`) three times a day:
+`auto_check.py` runs from Windows Task Scheduler (task `UpdateDelek daily check`) once a day:
 
 | Time | Days |
 |---|---|
-| 09:30 | Every day except the 12th–15th of the month |
-| 13:00 | Every day except the 12th–15th of the month |
-| 16:30 | Every day except the 12th–15th of the month |
+| 10:00 | Every day except the 12th–15th of the month |
 
 - **Workflows:** fuel and mandatory insurance (`AUTO_CHECK_SOURCES`).
 - **Indices:** run manually from the application. `--only madadim` checks them on demand.
 - **Days 12–15** (`AUTO_CHECK_SKIP_DAYS`): the task still starts, but exits at once without checking, downloading or emailing, while the monthly release is prepared.
 
-Manual runs from the application are not affected. Data downloaded manually is moved to the monthly update folder at the next check. Avoid starting a manual run at the scheduled times.
+Manual runs from the application are not affected. Data downloaded manually is moved to the monthly update folder at the next check. Avoid starting a manual run at the scheduled time.
 
 For each workflow it compares the source site with the parameter files in the source folders (`DELEK_PARAM_SOURCE_PATH`, `BITUAH_RECHEV_PARAM_SOURCE_PATH`) and in the local output folders:
 
