@@ -7,7 +7,8 @@
 לכל מקור: בודקים באתר אם יש נתון חדש ומשווים לקבצים בשרת (P:) ובתיקייה המקומית.
   • הכל תואם           → לא עושים כלום.
   • יש נתון חדש באתר   → מריצים את הלוגיקה הקיימת (כמו הכפתור בתוכנה), מעבירים לתיקיית העדכון החודשי
-                         (קובץ KNE מאוחד + PARAM, ראו kne_publisher.py) ושולחים מייל.
+                         (קובץ KNE מאוחד + PARAM, ראו kne_publisher.py), מורידים ומעדכנים את
+                         srvfiles.xml (ראו srv_updater.py) ושולחים מייל.
   • שגיאה              → שולחים מייל שגיאה (פעם ביום לכל מקור).
 בימים AUTO_CHECK_SKIP_DAYS (12–15) לא עושים כלום.
 
@@ -42,7 +43,7 @@ BACKUP_DIR = os.path.join(CHECK_DIR, "backup")
 LOCK_STALE_SECONDS = 2 * 60 * 60
 
 SOURCES = ("fuel", "insurance", "madadim")
-SOURCE_NAMES = {"fuel": "דלק", "insurance": "ביטוח חובה", "madadim": "מדדים"}
+SOURCE_NAMES = {"fuel": "דלק", "insurance": "ביטוח חובה", "madadim": "מדדים", "srv": "קובץ SRV"}
 
 # סטטוסים
 OK = "ok"                    # הכל מעודכן
@@ -62,6 +63,7 @@ class Result:
         self.key = key  # מזהה המצב — מונע שליחת אותו מייל שוב באותו יום
         # {"kne": ..., "param": ..., "key": ...} — מה להעביר לתיקיית העדכון החודשי
         self.publish = publish
+        self.published_now = False
 
     def notify_key(self):
         return f"{self.status}|{self.key}"
@@ -478,11 +480,32 @@ def publish_to_files(result, state):
         title = result.title if result.status == UPDATED else "הנתונים הועברו ל-Files"
         if pub.kne_path:
             title += f" — הערכים החדשים ב-{os.path.basename(pub.kne_path)} ב-Files"
-        return Result(source, UPDATED, title, lines, key=f"{result.key}|files")
+        done = Result(source, UPDATED, title, lines, key=f"{result.key}|files")
+        done.published_now = True  # הועבר ל-Files בהרצה הזאת — אחריו מעדכנים את ה-SRV
+        return done
 
     head = "הנתונים הורדו, אבל ההעברה ל-Files נעצרה" if result.status == UPDATED \
         else "ההעברה ל-Files נעצרה"
     return Result(source, ERROR, head, lines + ["אנסה שוב בבדיקה הבאה."], key=f"files|{info['key']}")
+
+
+# ---------------------------------------------------------------- קובץ SRV
+
+def update_srv_file(sources):
+    """אחרי שה-KNE וה-PARAM הועברו ל-Files בהרצה הזאת: מורידים srvfiles.xml ומעדכנים בו את התאריכים."""
+    import srv_updater
+    names = ", ".join(SOURCE_NAMES[s] for s in sources)
+    log(f"===== {SOURCE_NAMES['srv']} ({names}) =====")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    srv = srv_updater.update_srv(sources, work_dir=os.path.join(CHECK_DIR, "work", f"{stamp}_srv"))
+    if srv.ok:
+        status, title = UPDATED, f"{os.path.basename(srv.path)} נשמר ב-Files ({names})"
+    elif srv.skipped:
+        status, title = ERROR, "לא נוצר קובץ SRV — כבר יש אחד ב-Files"
+    else:
+        status, title = ERROR, "קובץ ה-SRV לא נוצר"
+    log(f"{SOURCE_NAMES['srv']}: {status} — {title}")
+    return Result("srv", status, title, srv.lines(), key=stamp)
 
 
 # ---------------------------------------------------------------- ראשי
@@ -492,6 +515,7 @@ def run(sources, auto_run, email):
     notified = state.setdefault("notified", {})
     today = datetime.now().strftime("%Y-%m-%d")
     to_notify = []
+    published_now = []
 
     for source in sources:
         log(f"===== {SOURCE_NAMES[source]} =====")
@@ -504,6 +528,8 @@ def run(sources, auto_run, email):
 
         if result.publish and auto_run:
             result = publish_to_files(result, state)
+            if result.published_now:
+                published_now.append(source)
 
         # OK, ומדדים שעוד לא פורסמו (מצב רגיל רוב החודש) — בלי מייל
         if result.status == OK or (result.status == WAITING and source == "madadim"):
@@ -521,6 +547,14 @@ def run(sources, auto_run, email):
         if send:
             to_notify.append(result)
             notified[source] = {"date": today, "key": result.notify_key()}
+
+    # SRV — רק כשבהרצה הזאת הועבר עדכון ל-Files. תמיד נכנס למייל (גם הצלחה וגם עצירה).
+    if published_now:
+        try:
+            to_notify.append(update_srv_file(published_now))
+        except Exception as e:
+            traceback.print_exc()
+            to_notify.append(Result("srv", ERROR, "קובץ ה-SRV לא נוצר", [f"{type(e).__name__}: {e}"]))
 
     state["last_run"] = datetime.now().isoformat(timespec="seconds")
     save_state(state)

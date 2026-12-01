@@ -68,6 +68,7 @@ Environment-specific settings (server paths, email) are kept out of the reposito
 | `BITUAH_RECHEV_PARAM_SOURCE_PATH` | Folder containing the existing `par_rech.dat` insurance parameter file |
 | `UPDATE_MONTH_FILES_PATH` | Monthly update folder that the daily check fills |
 | `FILES_RELEASED_PATH` | Folder of files already released, read and copied only |
+| `SRV_DOWNLOAD_URL` | The first link on the `Download Srv.html` page ("Click to Download Real Srv file") |
 | `AUTO_CHECK_NOTIFY_EMAIL` | Recipient of the daily check emails |
 
 The source parameter files are environment-specific inputs and are not included in the repository.
@@ -123,7 +124,7 @@ For each workflow it compares the source site with the parameter files in the so
 | Result | What happens |
 |---|---|
 | Up to date on the server | Nothing |
-| New data on the site | Runs the existing workflow (same as the button), moves it to the monthly update folder (below), then emails what was done |
+| New data on the site | Runs the existing workflow (same as the button), moves it to the monthly update folder (below), creates the SRV file (below), then emails what was done |
 | Downloaded locally, not yet on the server | Moved to the monthly update folder if it is not there yet; otherwise nothing |
 | Data not complete yet (insurance below 37/37) | No files are written; tries again at the next check. Values are never invented |
 | Error | Error email, at most once a day per workflow |
@@ -148,6 +149,28 @@ A missing self-service fuel price is left empty and retried in the next checks f
      - the monthly update folder holds an Access file for another month,
      - the target file is open, or
      - the released file name does not match the month.
+
+### SRV file
+
+After a run that moved new data to the monthly update folder, `srv_updater.py` creates `srvfiles.xml` there. It does not run on days 12–15, like the rest of the check.
+
+1. **Already there:** if the monthly update folder already has `srvfiles.xml`, nothing is downloaded, backed up or changed. The email says that no SRV file was created.
+2. **Download:** the file is downloaded from `SRV_DOWNLOAD_URL`, the same as "Save link as" on the first link of `Download Srv.html`. The name stays `srvfiles.xml`. It must be valid XML with file lines.
+3. **Values:** only these values change. The update date is the day of the run.
+
+   | Line | Attribute | Value | When |
+   |---|---|---|---|
+   | First line (`<files ...>`) | `data_update`, `time_update` | `dd/mm/yyyy`, `12:00:00`. `app_update` is not changed | Always |
+   | The month's KNE file (`kneMMYY.mdb`) | `date`, `time` | `yyyy-mm-dd`, `12:00:00` | Always |
+   | `par_dlk.dat` | `date`, `time` | `yyyy-mm-dd`, `12:00:00` | Fuel was updated |
+   | `par_rech.dat` | `date`, `time` | `yyyy-mm-dd`, `12:00:00` | Mandatory insurance was updated |
+
+4. **Safety:**
+   - Lines are only updated, never added, copied or removed.
+   - The values are changed in the downloaded bytes, without rewriting the XML, so spacing and encoding stay the same.
+   - Before saving, the file is checked: apart from these values it must be identical to the downloaded file, with the same number of lines.
+   - The process stops without saving if a line is missing (for example, no line yet for next month's KNE file after the 15th), appears more than once, or the check fails.
+5. **Report:** the log and the email show a table of each line: line number, attribute, old value and new value. If the values were already correct, the file is saved as downloaded and the email says so.
 
 Email goes through the installed Outlook to `AUTO_CHECK_NOTIFY_EMAIL`. Set `AUTO_RUN_UPDATES = False` in `config.py` to get an email only, without running. Logs, state and backups of the local `.dat` files are written under `AUTO_CHECK_PATH`.
 
@@ -187,6 +210,7 @@ The build produces an application folder under `dist`. Keep its supporting files
 | `Madadim/` | Economic index collection and monthly file updates |
 | `auto_check.py` | Daily automatic check of fuel and mandatory insurance, and email |
 | `kne_publisher.py` | Moves new data to the monthly update folder (KNE file and PARAM files) |
+| `srv_updater.py` | Downloads `srvfiles.xml` to the monthly update folder and updates its dates |
 | `install_schedule.ps1` | Registers the daily check in Windows Task Scheduler |
 | `requirements.txt` | Python dependencies |
 | `Auto070926V2.spec` | Windows executable packaging configuration |

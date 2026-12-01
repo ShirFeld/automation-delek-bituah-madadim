@@ -15,5 +15,8 @@ BITUAH_RECHEV_PARAM_SOURCE_PATH = r"P:\path\to\params"
 UPDATE_MONTH_FILES_PATH = r"P:\path\to\monthly_update"
 FILES_RELEASED_PATH = r"P:\path\to\released"
 
+# הקישור הראשון בדף Download Srv.html ("Click to Download Real Srv file")
+SRV_DOWNLOAD_URL = "http://server/path/to/srvfiles.xml"
+
 # כתובת לקבלת המיילים של הבדיקה היומית
 AUTO_CHECK_NOTIFY_EMAIL = "name@example.com"
