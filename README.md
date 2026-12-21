@@ -1,6 +1,6 @@
 # Fuel, Insurance & Indices Updater
 
-A Windows desktop app that collects fuel prices, compulsory car insurance rates and economic indices, then writes the files for the monthly update: text files, Access databases (`.mdb`) and the `par_dlk.dat` / `par_rech.dat` parameter files.
+A Windows desktop app that collects fuel prices, compulsory car insurance rates and economic indices, then writes the files for the monthly update: text files, Access databases and DAT parameter files.
 
 <p align="center">
   <img src="docs/images/fuel.png" alt="Fuel prices screen" width="820">
@@ -10,9 +10,9 @@ A Windows desktop app that collects fuel prices, compulsory car insurance rates 
 
 | Screen | Source | Output |
 |---|---|---|
-| **Fuel prices** | Paz price list. Self-service 95 from Delekulator, then the Migdal API | Text file, `.mdb`, updated `par_dlk.dat` |
-| **Compulsory insurance** | Capital Market Authority site: 37 scenarios (24 private, 10 commercial, 3 special) | Table image, `.mdb`, updated `par_rech.dat` |
-| **Indices** | CBS API (11 indices) and US BLS (CPI) | `madadimMMYY.txt` |
+| **Fuel prices** | Paz price list. Self-service 95 from Delekulator, then the Migdal API | Text file, Access database, updated DAT file |
+| **Compulsory insurance** | Capital Market Authority site: 37 scenarios (24 private, 10 commercial, 3 special) | Table image, Access database, updated DAT file |
+| **Indices** | CBS API (11 indices) and US BLS (CPI) | Monthly text file |
 
 - **Waits for the indices:** if CBS hasn't published all 11 indices yet, the app keeps checking every 2 minutes and fetches them as soon as they are all up. A button cancels the wait.
 - **Missing values stay empty:** a value that isn't found yet is never copied from an earlier row or invented.
@@ -41,7 +41,7 @@ Logs appear in a separate **Log window**, not in a console:
 
 ## Setup
 
-Requirements: Windows, Python, Google Chrome and Microsoft Access (for the DAO engine that writes `.mdb` files). The daily check also needs Outlook, signed in.
+Requirements: Windows, Python, Google Chrome and Microsoft Access (for the DAO engine that writes the databases). The daily check also needs Outlook, signed in.
 
 ```powershell
 python -m venv .venv
@@ -55,7 +55,7 @@ Copy `config_local.example.py` to `config_local.py` and fill in the server paths
 python main_app.py
 ```
 
-Output is written under `BASE_PARAMETERS_PATH` (default `Desktop\parametrsUpdate`), in the `DELEK`, `BituahRechev` and `Madadim` folders.
+Output folders are set in `config_local.py`.
 
 ## Build the EXE
 
@@ -73,7 +73,7 @@ The app is in `dist\<name>\`. Keep the whole folder together and point the deskt
 
 1. **Compare:** checks the Paz prices and the insurance data against the parameter files on the server.
 2. **Update:** if there is new data, it runs the same fetch as the app's buttons.
-3. **Publish:** moves the new rows into that month's KNE file in the monthly update folder (`kne_publisher.py`) and updates the dates in `srvfiles.xml` (`srv_updater.py`).
+3. **Publish:** moves the new rows into that month's database in the monthly update folder (`kne_publisher.py`) and updates the release dates file (`srv_updater.py`).
 4. **Report:** emails what was done, or the error.
 
 Before any file is replaced it is backed up. If something doesn't match, the check stops and the email says exactly what happened.
