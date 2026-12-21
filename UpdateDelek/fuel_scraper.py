@@ -15,6 +15,15 @@ from datetime import datetime
 import os
 import requests
 import config
+
+
+def _report_failure(reason):
+    """פותח את חלון הלוג באפליקציה (אם רצים מתוכה)"""
+    try:
+        import app_logging
+        app_logging.report_failure(reason)
+    except Exception:
+        print(f"ERROR: {reason}")
 try:
     import win32com.client
     HAS_WIN32COM = True
@@ -896,6 +905,7 @@ class ModernFuelScraper:
                     print(f"ERROR: failed to create MDB: {str(e)}")
                     import traceback
                     traceback.print_exc()
+                    _report_failure(f"Fuel: MDB file was not created ({e})")
                     return
             else:
                 print("WARNING: win32com not available - cannot create Access 2000 file")
@@ -908,17 +918,6 @@ class ModernFuelScraper:
     
 
     
-    @staticmethod
-    def _open_dao_engine():
-        """מנוע DAO: ACE (Office 2007 ומעלה), ואם אין — Jet הישן"""
-        last_error = None
-        for prog_id in ("DAO.DBEngine.120", "DAO.DBEngine.36"):
-            try:
-                return win32com.client.Dispatch(prog_id)
-            except Exception as e:
-                last_error = e
-        raise RuntimeError(f"DAO engine not available: {last_error}")
-
     def create_mdb_from_template(self, data_mapping, db_file, template_path):
         """יצירת קובץ MDB מ-template ע"י העתקה והכנסת נתונים"""
         try:
@@ -943,14 +942,16 @@ class ModernFuelScraper:
             
             # אתחול COM
             pythoncom.CoInitialize()
-            engine = db = recordset = None
+            dao = db = recordset = None
 
             try:
                 # פתיחת הקובץ ישירות דרך מנוע DAO — בלי להפעיל את אפליקציית Access.
                 # הפעלת Access.Application מתוך thread נתקעה (Access לא נסגר אחרי Quit,
                 # ולפעמים פתח את הקובץ לקריאה בלבד).
-                engine = self._open_dao_engine()
-                db = engine.OpenDatabase(db_file)
+                # אם אין מנוע DAO של 64 ביט (Office של 32 ביט) — DAO דרך Access עצמו
+                from dao_engine import DaoEngine
+                dao = DaoEngine()
+                db = dao.engine.OpenDatabase(db_file)
                 print("OK: opened copied MDB file (DAO)")
 
                 # הכנסת נתונים באמצעות Recordset (יותר בטוח מ-RunSQL)
@@ -999,7 +1000,10 @@ class ModernFuelScraper:
                             obj.Close()
                         except Exception:
                             pass
-                recordset = db = engine = None
+                recordset = db = None
+                if dao is not None:
+                    dao.close()
+                    dao = None
                 pythoncom.CoUninitialize()
                 
         except Exception as e:
