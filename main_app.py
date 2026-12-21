@@ -93,6 +93,22 @@ class RLabel(ctk.CTkLabel):
         super().configure(require_redraw=require_redraw, **kwargs)
 
 
+def icon_image(char, color, box=22):
+    """אייקון (אימוג'י) כתמונה בגודל קבוע, כדי שיישב בדיוק בצד ימין של הכפתור.
+    כטקסט, Windows שם חלק מהאייקונים (כמו ⛽) בצד הלא נכון של הכיתוב."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        scale = 4
+        size = box * scale
+        font = ImageFont.truetype("seguiemj.ttf", int(size * 0.8))
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        ImageDraw.Draw(img).text((size / 2, size / 2), char, font=font, fill=color, anchor="mm")
+        return ctk.CTkImage(light_image=img, dark_image=img, size=(box, box))
+    except Exception as e:
+        print(f"WARNING: could not render icon {char!r}: {e}")
+        return None
+
+
 class RButton(ctk.CTkButton):
     """כפתור עם טקסט מימין לשמאל"""
     def __init__(self, *args, text="", **kwargs):
@@ -208,14 +224,18 @@ class MainApplication:
         ).pack(fill='x')
 
         self.nav_buttons = {}
+        self.nav_icons = {}
         for key, label, icon in (
             ('fuel', "מחירי דלק", "⛽"),
             ('insurance', "ביטוח חובה לרכב", "🚗"),
             ('madadim', "מדדים", "📈"),
         ):
+            self.nav_icons[key] = (icon_image(icon, COLORS['sidebar_text']), icon_image(icon, 'white'))
             button = RButton(
                 sidebar,
-                text=f"{icon}   {label}",
+                text=label + "  ",
+                image=self.nav_icons[key][0],
+                compound='right',
                 font=self.fonts['nav'],
                 anchor='e',
                 height=44,
@@ -230,7 +250,9 @@ class MainApplication:
 
         RButton(
             sidebar,
-            text="📄   לוג",
+            text="לוג  ",
+            image=icon_image("📄", COLORS['sidebar_text']),
+            compound='right',
             font=self.fonts['nav'],
             anchor='e',
             height=40,
@@ -256,7 +278,9 @@ class MainApplication:
                 page.grid_forget()
         for name, button in self.nav_buttons.items():
             selected = name == key
+            normal_icon, selected_icon = self.nav_icons[name]
             button.configure(
+                image=(selected_icon if selected else normal_icon),
                 fg_color=COLORS['primary'] if selected else 'transparent',
                 hover_color=COLORS['primary_hover'] if selected else COLORS['sidebar_hover'],
                 text_color='white' if selected else COLORS['sidebar_text'],
