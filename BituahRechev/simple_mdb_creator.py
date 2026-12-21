@@ -107,15 +107,13 @@ def _access_effective_date_for_com(access_app, effective_date_str):
 
 
 def _open_dao_engine():
-    """מנוע DAO: ACE (Office 2007 ומעלה), ואם אין — Jet הישן.
-    כותבים ל-MDB ישירות דרך DAO ולא דרך Access.Application, שנתקע כשהופעל מתוך thread."""
-    last_error = None
-    for prog_id in ("DAO.DBEngine.120", "DAO.DBEngine.36"):
-        try:
-            return win32com.client.Dispatch(prog_id)
-        except Exception as e:
-            last_error = e
-    raise RuntimeError(f"DAO engine not available: {last_error}")
+    """מנוע DAO (ראו dao_engine.py): ישיר, ואם אין מנוע של 64 ביט — דרך Access עצמו.
+    כותבים ל-MDB דרך DAO ולא דרך Access.Application/CurrentDb, שנתקע כשהופעל מתוך thread.
+    חובה לקרוא ל-close() של האובייקט שחוזר, לפני CoUninitialize."""
+    if os.path.dirname(os.path.dirname(os.path.abspath(__file__))) not in sys.path:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from dao_engine import DaoEngine
+    return DaoEngine()
 
 
 def _dao_effective_date(effective_date_str):
@@ -209,9 +207,10 @@ def _read_mdb_fallback_from_file(mdb_path):
     if not HAS_WIN32COM or not os.path.exists(mdb_path):
         return _empty_mdb_fallback()
     pythoncom.CoInitialize()
-    db = None
+    db = dao = None
     try:
-        db = _open_dao_engine().OpenDatabase(mdb_path, False, True)  # קריאה בלבד
+        dao = _open_dao_engine()
+        db = dao.engine.OpenDatabase(mdb_path, False, True)  # קריאה בלבד
         fallback = _read_mdb_fallback_from_db(db)
         print(f"OK: Read fallback values from {os.path.basename(mdb_path)}")
         return fallback
@@ -225,6 +224,8 @@ def _read_mdb_fallback_from_file(mdb_path):
             except Exception:
                 pass
         db = None
+        if dao is not None:
+            dao.close()
         pythoncom.CoUninitialize()
 
 
@@ -669,11 +670,12 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
         
         # אתחול COM
         pythoncom.CoInitialize()
-        db = None
+        db = dao = None
 
         try:
-            # פתיחת הקובץ המועתק ישירות דרך DAO (בלי להפעיל את אפליקציית Access)
-            db = _open_dao_engine().OpenDatabase(mdb_path)
+            # פתיחת הקובץ המועתק דרך DAO
+            dao = _open_dao_engine()
+            db = dao.engine.OpenDatabase(mdb_path)
             print("OK: Opened copied MDB file (DAO)")
 
             # ניקוי נתונים קיימים מה-template (לעיתים נשאר תאריך החודש הנוכחי)
@@ -743,6 +745,9 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
                 except Exception:
                     pass
             db = recordset = recordset2 = recordset3 = None
+            if dao is not None:
+                dao.close()
+                dao = None
             pythoncom.CoUninitialize()
             
     except Exception as e:
