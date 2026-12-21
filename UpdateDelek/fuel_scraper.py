@@ -908,6 +908,17 @@ class ModernFuelScraper:
     
 
     
+    @staticmethod
+    def _open_dao_engine():
+        """מנוע DAO: ACE (Office 2007 ומעלה), ואם אין — Jet הישן"""
+        last_error = None
+        for prog_id in ("DAO.DBEngine.120", "DAO.DBEngine.36"):
+            try:
+                return win32com.client.Dispatch(prog_id)
+            except Exception as e:
+                last_error = e
+        raise RuntimeError(f"DAO engine not available: {last_error}")
+
     def create_mdb_from_template(self, data_mapping, db_file, template_path):
         """יצירת קובץ MDB מ-template ע"י העתקה והכנסת נתונים"""
         try:
@@ -932,16 +943,18 @@ class ModernFuelScraper:
             
             # אתחול COM
             pythoncom.CoInitialize()
-            
+            engine = db = recordset = None
+
             try:
-                # פתיחת הקובץ המועתק
-                access_app = win32com.client.Dispatch("Access.Application")
-                access_app.OpenCurrentDatabase(db_file)
-                print("OK: opened copied MDB file")
-                
+                # פתיחת הקובץ ישירות דרך מנוע DAO — בלי להפעיל את אפליקציית Access.
+                # הפעלת Access.Application מתוך thread נתקעה (Access לא נסגר אחרי Quit,
+                # ולפעמים פתח את הקובץ לקריאה בלבד).
+                engine = self._open_dao_engine()
+                db = engine.OpenDatabase(db_file)
+                print("OK: opened copied MDB file (DAO)")
+
                 # הכנסת נתונים באמצעות Recordset (יותר בטוח מ-RunSQL)
                 print("\nInserting data into table...")
-                db = access_app.CurrentDb()
                 recordset = db.OpenRecordset("tblMehirDelek_edit")
                 
                 recordset.AddNew()
@@ -968,16 +981,25 @@ class ModernFuelScraper:
                 recordset.MoveLast()
                 count = recordset.RecordCount
                 recordset.Close()
+                recordset = None
                 print(f"Rows in table: {count}")
-                
+
                 # סגירת הקובץ (שומר אוטומטית)
-                access_app.CloseCurrentDatabase()
-                access_app.Quit()
-                print("OK: closed Access")
-                
+                db.Close()
+                db = None
+                print("OK: closed database")
+
                 print(f"OK: MDB file created: {db_file}")
-                
+
             finally:
+                # שחרור כל אובייקטי ה-COM לפני CoUninitialize — אחרת עלול להיתקע
+                for obj in (recordset, db):
+                    if obj is not None:
+                        try:
+                            obj.Close()
+                        except Exception:
+                            pass
+                recordset = db = engine = None
                 pythoncom.CoUninitialize()
                 
         except Exception as e:
