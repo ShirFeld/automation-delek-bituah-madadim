@@ -53,11 +53,11 @@ def _safe_remove_file(path, retries=3, delay_sec=2):
             os.remove(path)
             return True
         except PermissionError as e:
-            print(f"⚠️ הקובץ נעול ({attempt}/{retries}): {path} -> {e}")
+            print(f"WARNING: File is locked ({attempt}/{retries}): {path} -> {e}")
             if attempt < retries:
                 time.sleep(delay_sec)
         except Exception as e:
-            print(f"❌ שגיאה במחיקת קובץ: {path} -> {e}")
+            print(f"ERROR: Failed to delete file: {path} -> {e}")
             return False
     return False
 
@@ -151,7 +151,7 @@ def _read_mdb_fallback_from_db(db):
             }
         rs.Close()
     except Exception as e:
-        print(f"WARNING: לא ניתן לקרוא fallback מ-tblBituachHova_edit: {e}")
+        print(f"WARNING: Could not read fallback from tblBituachHova_edit: {e}")
 
     try:
         rs = db.OpenRecordset("tblBituachHovaMishari_edit")
@@ -164,7 +164,7 @@ def _read_mdb_fallback_from_db(db):
             rs.MoveNext()
         rs.Close()
     except Exception as e:
-        print(f"WARNING: לא ניתן לקרוא fallback מ-tblBituachHovaMishari_edit: {e}")
+        print(f"WARNING: Could not read fallback from tblBituachHovaMishari_edit: {e}")
 
     try:
         rs = db.OpenRecordset("tblBituachHovaPrati_edit")
@@ -179,7 +179,7 @@ def _read_mdb_fallback_from_db(db):
             rs.MoveNext()
         rs.Close()
     except Exception as e:
-        print(f"WARNING: לא ניתן לקרוא fallback מ-tblBituachHovaPrati_edit: {e}")
+        print(f"WARNING: Could not read fallback from tblBituachHovaPrati_edit: {e}")
 
     return fallback
 
@@ -194,10 +194,10 @@ def _read_mdb_fallback_from_file(mdb_path):
         fallback = _read_mdb_fallback_from_db(access_app.CurrentDb())
         access_app.CloseCurrentDatabase()
         access_app.Quit()
-        print(f"OK נקראו ערכי fallback מ-{os.path.basename(mdb_path)}")
+        print(f"OK: Read fallback values from {os.path.basename(mdb_path)}")
         return fallback
     except Exception as e:
-        print(f"WARNING: לא ניתן לקרוא fallback מ-{mdb_path}: {e}")
+        print(f"WARNING: Could not read fallback from {mdb_path}: {e}")
         return _empty_mdb_fallback()
     finally:
         pythoncom.CoUninitialize()
@@ -264,21 +264,21 @@ def _insert_merged_rows_sql(access_app, effective_date, merged):
         INSERT INTO tblBituachHova_edit (EffectiveDate, Nigrar, Handasi, Agricalture)
         VALUES ('{effective_date}', {_sql_value(nigrar)}, {_sql_value(handasi)}, {_sql_value(agricalture)})
     """)
-    print(f"✅ הכניס נתונים לטבלה 1: {nigrar}, {handasi}, {agricalture}")
+    print(f"OK: Inserted data into table 1: {nigrar}, {handasi}, {agricalture}")
 
     for _, age, ad1, ad2 in merged['commercial']:
         access_app.DoCmd.RunSQL(f"""
             INSERT INTO tblBituachHovaMishari_edit (EffectiveDate, Age, Ad1, Ad2)
             VALUES ('{effective_date}', {age}, {_sql_value(ad1)}, {_sql_value(ad2)})
         """)
-        print(f"✅ רכב מסחרי גיל {age}: {ad1}, {ad2}")
+        print(f"OK: Commercial vehicle, age {age}: {ad1}, {ad2}")
 
     for _, age, ad1, ad2, ad3, ad4 in merged['private']:
         access_app.DoCmd.RunSQL(f"""
             INSERT INTO tblBituachHovaPrati_edit (EffectiveDate, Age, Ad1, Ad2, Ad3, Ad4)
             VALUES ('{effective_date}', {age}, {_sql_value(ad1)}, {_sql_value(ad2)}, {_sql_value(ad3)}, {_sql_value(ad4)})
         """)
-        print(f"✅ רכב פרטי גיל {age}: {ad1}, {ad2}, {ad3}, {ad4}")
+        print(f"OK: Private vehicle, age {age}: {ad1}, {ad2}, {ad3}, {ad4}")
 
 
 def _clear_access_table(db, table_name):
@@ -305,12 +305,12 @@ def _clear_access_table(db, table_name):
                 rs.Delete()
                 rs.MoveNext()
             rs.Close()
-            print(f"OK נוקתה הטבלה {table_name} (מחיקה שורה-שורה)")
+            print(f"OK: Cleared table {table_name} (row-by-row delete)")
         except Exception as e:
-            print(f"WARNING שגיאה בניקוי {table_name}: {e}")
+            print(f"WARNING: Error clearing {table_name}: {e}")
             return False
     else:
-        print(f"OK נוקתה הטבלה: {table_name}")
+        print(f"OK: Cleared table: {table_name}")
     return True
 
 
@@ -324,21 +324,21 @@ def create_insurance_files(save_path=None, insurance_data=None, mdb_filename=Non
 
         scraped_count = count_scraped_insurance_prices(insurance_data)
         if not has_sufficient_insurance_data(insurance_data):
-            print(f"WARNING: אין נתונים ליצירת MDB ({scraped_count}/37) - מדלג")
+            print(f"WARNING: No data to create MDB ({scraped_count}/37) - skipping")
             return None
         if scraped_count < 37:
-            print(f"WARNING: נתונים חלקיים ({scraped_count}/37) - יוצר MDB עם מה שנשלף")
+            print(f"WARNING: Partial data ({scraped_count}/37) - creating MDB with what was scraped")
         
-        print(f"🔍 מתחיל יצירת קבצי נתונים...")
-        print(f"📂 נתיב: {save_path}")
-        print(f"📊 נתונים: {insurance_data is not None} ({scraped_count}/37)")
+        print(f"Starting data file creation...")
+        print(f"Path: {save_path}")
+        print(f"Data: {insurance_data is not None} ({scraped_count}/37)")
         
         # יצירת תיקייה אם לא קיימת
         try:
             os.makedirs(save_path, exist_ok=True)
-            print(f"✅ תיקייה מוכנה: {save_path}")
+            print(f"OK: Folder ready: {save_path}")
         except Exception as e:
-            print(f"❌ שגיאה ביצירת תיקייה: {e}")
+            print(f"ERROR: Failed to create folder: {e}")
             return None
         
         # קביעת חודש היעד - תמיד החודש הבא (זהה ל-par_rech.dat)
@@ -353,55 +353,55 @@ def create_insurance_files(save_path=None, insurance_data=None, mdb_filename=Non
             month_year = target_month_year
             mdb_path = os.path.join(save_path, f"kne{month_year}.mdb")
 
-        print(f"📅 תאריך נוכחי: {current_date.strftime('%d/%m/%Y')}")
-        print(f"📁 שם קובץ: kne{month_year}.mdb (חודש הבא)")
-        print(f"🗓️ תאריך יעיל בטבלה: {effective_date} (חודש עתידי)")
+        print(f"Current date: {current_date.strftime('%d/%m/%Y')}")
+        print(f"File name: kne{month_year}.mdb (next month)")
+        print(f"Effective date in table: {effective_date} (future month)")
         
-        print(f"📅 יוצר קובץ נתונים: {os.path.basename(mdb_path)}")
-        print(f"🗓️ תאריך יעיל: {effective_date}")
+        print(f"Creating data file: {os.path.basename(mdb_path)}")
+        print(f"Effective date: {effective_date}")
         
         # ניסיון ליצור MDB מ-template אם win32com זמין
-        print(f"🔍 בודק אם win32com זמין: {HAS_WIN32COM}")
+        print(f"win32com available: {HAS_WIN32COM}")
         if HAS_WIN32COM:
             try:
                 # נתיב ה-template
                 template_path = os.path.join(save_path, "kne.mdb")
-                print(f"📋 מחפש template: {template_path}")
+                print(f"Looking for template: {template_path}")
                 
                 if os.path.exists(template_path):
-                    print("🚀 מנסה ליצור MDB מ-template...")
+                    print("Trying to create MDB from template...")
                     result = create_mdb_from_template(mdb_path, effective_date, insurance_data, template_path)
                     if result:
-                        print(f"✅ נוצר קובץ MDB מ-template: {mdb_path}")
+                        print(f"OK: Created MDB file from template: {mdb_path}")
                         return result
                     else:
-                        print("⚠️ נכשל ביצירת MDB מ-template, מנסה שיטה ישנה...")
+                        print("WARNING: Failed to create MDB from template, trying the old method...")
                         result = create_real_access_mdb(mdb_path, effective_date, insurance_data)
                         return result
                 else:
-                    print(f"⚠️ Template לא נמצא: {template_path}")
-                    print("🔄 יוצר MDB בשיטה הישנה (ללא template)...")
+                    print(f"WARNING: Template not found: {template_path}")
+                    print("Creating MDB with the old method (no template)...")
                     result = create_real_access_mdb(mdb_path, effective_date, insurance_data)
-                    print(f"✅ נוצר קובץ Access 2000: {mdb_path}")
+                    print(f"OK: Created Access 2000 file: {mdb_path}")
                     return result
             except Exception as e:
-                print(f"⚠️ לא הצלחתי ליצור MDB: {str(e)}")
+                print(f"WARNING: Could not create MDB: {str(e)}")
                 import traceback
                 traceback.print_exc()
-                print("🔄 מנסה ליצור Access 2000 דרך פונקציה אחרת...")
+                print("Trying to create Access 2000 via another function...")
                 result = create_sqlite_file(save_path, month_year, effective_date, insurance_data, os.path.basename(mdb_path))
                 return result
         else:
-            print("ℹ️ win32com לא זמין, יוצר Access 2000 דרך פונקציה אחרת...")
+            print("win32com not available, creating Access 2000 via another function...")
             result = create_sqlite_file(save_path, month_year, effective_date, insurance_data, os.path.basename(mdb_path))
             return result
         
         return result
         
     except Exception as e:
-        print(f"❌ שגיאה ביצירת קבצי נתונים: {str(e)}")
+        print(f"ERROR: Failed to create data files: {str(e)}")
         import traceback
-        print(f"📋 פרטי השגיאה:")
+        print(f"Error details:")
         traceback.print_exc()
         return None
 
@@ -413,7 +413,7 @@ def create_excel_file(save_path, month_year, effective_date, insurance_data):
         # מחיקת קובץ קיים
         if os.path.exists(excel_path):
             os.remove(excel_path)
-            print("🗑️ מחק קובץ Excel קיים")
+            print("Deleted existing Excel file")
         
         # יצירת נתונים לטבלאות
         tables_data = prepare_all_tables_data(effective_date, insurance_data)
@@ -424,34 +424,34 @@ def create_excel_file(save_path, month_year, effective_date, insurance_data):
                 df = pd.DataFrame(data['rows'], columns=data['headers'])
                 sheet_name = table_name.replace('tbl', '').replace('_edit', '')
                 df.to_excel(writer, sheet_name=sheet_name, index=False)
-                print(f"✅ נוצר גיליון: {sheet_name}")
+                print(f"OK: Created sheet: {sheet_name}")
         
-        print(f"📊 קובץ Excel נוצר בהצלחה: {excel_path}")
-        print(f"📂 הקובץ מכיל 3 גיליונות עבודה")
+        print(f"Excel file created successfully: {excel_path}")
+        print(f"The file contains 3 worksheets")
         return excel_path
         
     except Exception as e:
-        print(f"❌ שגיאה ביצירת Excel: {str(e)}")
+        print(f"ERROR: Failed to create Excel: {str(e)}")
         # חזרה ל-SQLite אם Excel נכשל
         return create_sqlite_file(save_path, month_year, effective_date, insurance_data)
 
 def create_sqlite_file(save_path, month_year, effective_date, insurance_data, mdb_filename=None):
     """יצירת קובץ Access 2000 עם סיומת .mdb"""
     try:
-        print(f"🔧 יוצר קובץ Access 2000...")
+        print(f"Creating Access 2000 file...")
         if mdb_filename:
             mdb_path = os.path.join(save_path, mdb_filename)
         else:
             mdb_path = os.path.join(save_path, f"kne{month_year}.mdb")
-        print(f"📂 נתיב Access: {mdb_path}")
+        print(f"Access path: {mdb_path}")
         
         # מחיקת קובץ קיים
         if os.path.exists(mdb_path):
             try:
                 os.remove(mdb_path)
-                print("🗑️ מחק קובץ קיים")
+                print("Deleted existing file")
             except PermissionError:
-                print("⚠️ הקובץ תפוס, מנסה לסגור חיבורים...")
+                print("WARNING: File is in use, trying to close connections...")
                 import time
                 import gc
                 
@@ -461,37 +461,37 @@ def create_sqlite_file(save_path, month_year, effective_date, insurance_data, md
                 
                 try:
                     os.remove(mdb_path)
-                    print("✅ הצלחתי למחוק את הקובץ אחרי המתנה")
+                    print("OK: Deleted the file after waiting")
                 except Exception as e:
-                    print(f"❌ לא הצלחתי למחוק את הקובץ: {str(e)}")
-                    print("🔄 מנסה שוב אחרי המתנה נוספת...")
+                    print(f"ERROR: Could not delete the file: {str(e)}")
+                    print("Retrying after another wait...")
                     time.sleep(5)  # המתנה נוספת
                     try:
                         os.remove(mdb_path)
-                        print("✅ הצלחתי למחוק את הקובץ אחרי המתנה נוספת")
+                        print("OK: Deleted the file after the second wait")
                     except Exception as e2:
-                        print(f"❌ עדיין לא מצליח למחוק: {str(e2)}")
+                        print(f"ERROR: Still unable to delete: {str(e2)}")
                         return None  # נכשל - לא יוצרים קובץ חדש
             except Exception as e:
-                print(f"❌ שגיאה במחיקת קובץ: {str(e)}")
+                print(f"ERROR: Failed to delete file: {str(e)}")
                 return None
         
         # יצירת Access 2000 אמיתי
         if not HAS_WIN32COM:
-            print("❌ win32com לא זמין - לא ניתן ליצור Access 2000")
+            print("ERROR: win32com not available - cannot create Access 2000")
             return None
         
-        print("🔧 יוצר Access 2000 database...")
+        print("Creating Access 2000 database...")
         pythoncom.CoInitialize()
         
         try:
             # יצירת Access application
             access_app = win32com.client.Dispatch("Access.Application")
             access_app.NewCurrentDatabase(mdb_path, 9)  # 9 = Access 2000
-            print("✅ יצר Access 2000 database")
+            print("OK: Created Access 2000 database")
             
             # טבלה 1: tblBituachHova_edit
-            print("🔧 יוצר טבלה 1: tblBituachHova_edit")
+            print("Creating table 1: tblBituachHova_edit")
             create_table1_sql = """
             CREATE TABLE tblBituachHova_edit (
                 EffectiveDate TEXT(10),
@@ -503,7 +503,7 @@ def create_sqlite_file(save_path, month_year, effective_date, insurance_data, md
             access_app.DoCmd.RunSQL(create_table1_sql)
         
             # טבלה 2: tblBituachHovaMishari_edit (רכב מסחרי)
-            print("🔧 יוצר טבלה 2: tblBituachHovaMishari_edit")
+            print("Creating table 2: tblBituachHovaMishari_edit")
             create_table2_sql = """
             CREATE TABLE tblBituachHovaMishari_edit (
                 EffectiveDate TEXT(10),
@@ -515,7 +515,7 @@ def create_sqlite_file(save_path, month_year, effective_date, insurance_data, md
             access_app.DoCmd.RunSQL(create_table2_sql)
         
             # טבלה 3: tblBituachHovaPrati_edit (רכב פרטי)
-            print("🔧 יוצר טבלה 3: tblBituachHovaPrati_edit")
+            print("Creating table 3: tblBituachHovaPrati_edit")
             create_table3_sql = """
             CREATE TABLE tblBituachHovaPrati_edit (
                 EffectiveDate TEXT(10),
@@ -532,41 +532,41 @@ def create_sqlite_file(save_path, month_year, effective_date, insurance_data, md
             fallback = _read_mdb_fallback_from_file(template_path)
             merged = build_merged_mdb_rows(effective_date, insurance_data, fallback)
             _insert_merged_rows_sql(access_app, effective_date, merged)
-            print("✅ כל 3 הטבלאות נוצרו עם 12 שורות (1+5+6)")
+            print("OK: All 3 tables created with 12 rows (1+5+6)")
             
             # שמירה וסגירה
-            print("💾 Access מוכן - לא צריך Save()")
+            print("Access ready - no Save() needed")
             try:
                 access_app.CloseCurrentDatabase()
                 access_app.Quit()
-                print("✅ Access נסגר")
+                print("OK: Access closed")
             except Exception as e:
-                print(f"⚠️ שגיאה בסגירת Access: {str(e)}")
+                print(f"WARNING: Error closing Access: {str(e)}")
                 # מנסה לסגור בכוח
                 try:
                     access_app.Quit()
                 except:
                     pass
             
-            print(f"📊 קובץ Access 2000 נוצר בהצלחה: {mdb_path}")
-            print(f"📂 הקובץ מכיל 3 טבלאות:")
-            print(f"   • tblBituachHova_edit (1 שורה)")
-            print(f"   • tblBituachHovaMishari_edit (5 שורות)")
-            print(f"   • tblBituachHovaPrati_edit (6 שורות)")
+            print(f"Access 2000 file created successfully: {mdb_path}")
+            print(f"The file contains 3 tables:")
+            print(f"   • tblBituachHova_edit (1 row)")
+            print(f"   • tblBituachHovaMishari_edit (5 rows)")
+            print(f"   • tblBituachHovaPrati_edit (6 rows)")
             
             return mdb_path
             
         except Exception as e:
-            print(f"❌ שגיאה ביצירת Access: {str(e)}")
+            print(f"ERROR: Failed to create Access: {str(e)}")
             import traceback
-            print(f"📋 פרטי השגיאה:")
+            print(f"Error details:")
             traceback.print_exc()
             return None
             
     except Exception as e:
-        print(f"❌ שגיאה ביצירת Access: {str(e)}")
+        print(f"ERROR: Failed to create Access: {str(e)}")
         import traceback
-        print(f"📋 פרטי השגיאה:")
+        print(f"Error details:")
         traceback.print_exc()
         return None
 
@@ -608,11 +608,11 @@ def create_simple_csv(save_path, month_year, effective_date, insurance_data):
                 ad4 = 3000 + (age * 15)
                 writer.writerow([effective_date, age, ad1, ad2, ad3, ad4])
         
-        print(f"✅ נוצר קובץ CSV: {csv_path}")
+        print(f"OK: Created CSV file: {csv_path}")
         return csv_path
         
     except Exception as e:
-        print(f"❌ שגיאה ביצירת CSV: {str(e)}")
+        print(f"ERROR: Failed to create CSV: {str(e)}")
         return None
 
 def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_path):
@@ -621,26 +621,26 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
         import shutil
 
         if os.path.normcase(os.path.abspath(mdb_path)) == os.path.normcase(os.path.abspath(template_path)):
-            print("ERROR: נתיב פלט MDB זהה ל-template - לא ניתן לדרוס את kne.mdb")
+            print("ERROR: MDB output path is the same as the template - cannot overwrite kne.mdb")
             return None
         
         # בדיקה שה-template קיים
         if not os.path.exists(template_path):
-            print(f"❌ קובץ template לא נמצא: {template_path}")
+            print(f"ERROR: Template file not found: {template_path}")
             return None
         
-        print(f"📋 משתמש ב-template: {template_path}")
+        print(f"Using template: {template_path}")
         
         # מחיקת קובץ יעד קיים
         if os.path.exists(mdb_path):
             if not _safe_remove_file(mdb_path, retries=4, delay_sec=2):
-                print(f"❌ לא ניתן למחוק קובץ MDB קיים: {mdb_path}")
+                print(f"ERROR: Cannot delete existing MDB file: {mdb_path}")
                 return None
-            print("🗑️ מחק קובץ MDB קיים")
+            print("Deleted existing MDB file")
         
         # העתקת ה-template
         shutil.copy2(template_path, mdb_path)
-        print(f"✅ העתיק template ל-{mdb_path}")
+        print(f"OK: Copied template to {mdb_path}")
         
         # אתחול COM
         pythoncom.CoInitialize()
@@ -649,12 +649,12 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             # פתיחת הקובץ המועתק
             access_app = win32com.client.Dispatch("Access.Application")
             access_app.OpenCurrentDatabase(mdb_path)
-            print("✅ פתח קובץ MDB מועתק")
+            print("OK: Opened copied MDB file")
 
             # ניקוי נתונים קיימים מה-template (לעיתים נשאר תאריך החודש הנוכחי)
             db = access_app.CurrentDb()
             access_date = _access_effective_date_for_com(access_app, effective_date)
-            print(f"🗓️ תאריך שייכנס ל-MDB: {effective_date} (DateSerial)")
+            print(f"Date to write to MDB: {effective_date} (DateSerial)")
 
             # קריאת ערכי fallback מה-template לפני מחיקה (כמו par_rech שומר ערכים קודמים)
             fallback = _read_mdb_fallback_from_db(db)
@@ -664,7 +664,7 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
                 _clear_access_table(db, table_name)
 
             # טבלה 1: רכב מיוחד – תמיד שורה אחת
-            print("\n🔄 מכניס נתונים לטבלה 1 (רכב מיוחד)...")
+            print("\nInserting data into table 1 (special vehicle)...")
             _, nigrar_value, handasi_value, agricalture_value = merged['special']
             recordset = db.OpenRecordset("tblBituachHova_edit")
             recordset.AddNew()
@@ -674,10 +674,10 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             recordset.Fields("Agricalture").Value = agricalture_value
             recordset.Update()
             recordset.Close()
-            print(f"✅ הכניס נתונים לטבלה 1: {nigrar_value}, {handasi_value}, {agricalture_value}")
+            print(f"OK: Inserted data into table 1: {nigrar_value}, {handasi_value}, {agricalture_value}")
 
             # טבלה 2: רכב מסחרי – תמיד 5 שורות
-            print("\n🔄 מכניס נתונים לטבלה 2 (רכב מסחרי)...")
+            print("\nInserting data into table 2 (commercial vehicle)...")
             recordset2 = db.OpenRecordset("tblBituachHovaMishari_edit")
             for _, age, ad1_value, ad2_value in merged['commercial']:
                 recordset2.AddNew()
@@ -686,11 +686,11 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
                 recordset2.Fields("Ad1").Value = ad1_value
                 recordset2.Fields("Ad2").Value = ad2_value
                 recordset2.Update()
-                print(f"✅ רכב מסחרי גיל {age}: {ad1_value}, {ad2_value}")
+                print(f"OK: Commercial vehicle, age {age}: {ad1_value}, {ad2_value}")
             recordset2.Close()
 
             # טבלה 3: רכב פרטי – תמיד 6 שורות
-            print("\n🔄 מכניס נתונים לטבלה 3 (רכב פרטי)...")
+            print("\nInserting data into table 3 (private vehicle)...")
             recordset3 = db.OpenRecordset("tblBituachHovaPrati_edit")
             for _, age, ad1_value, ad2_value, ad3_value, ad4_value in merged['private']:
                 recordset3.AddNew()
@@ -701,13 +701,13 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
                 recordset3.Fields("Ad3").Value = ad3_value
                 recordset3.Fields("Ad4").Value = ad4_value
                 recordset3.Update()
-                print(f"✅ רכב פרטי גיל {age}: {ad1_value}, {ad2_value}, {ad3_value}, {ad4_value}")
+                print(f"OK: Private vehicle, age {age}: {ad1_value}, {ad2_value}, {ad3_value}, {ad4_value}")
             recordset3.Close()
             
             # סגירת הקובץ
             access_app.CloseCurrentDatabase()
             access_app.Quit()
-            print("✅ סגר את Access")
+            print("OK: Closed Access")
             
             return mdb_path
             
@@ -715,7 +715,7 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
             pythoncom.CoUninitialize()
             
     except Exception as e:
-        print(f"❌ שגיאה ביצירת MDB מ-template: {e}")
+        print(f"ERROR: Failed to create MDB from template: {e}")
         import traceback
         traceback.print_exc()
         return None
@@ -726,9 +726,9 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
         # מחיקת קובץ קיים
         if os.path.exists(mdb_path):
             if not _safe_remove_file(mdb_path, retries=4, delay_sec=2):
-                print(f"❌ לא ניתן למחוק קובץ MDB קיים: {mdb_path}")
+                print(f"ERROR: Cannot delete existing MDB file: {mdb_path}")
                 return None
-            print("🗑️ מחק קובץ MDB קיים")
+            print("Deleted existing MDB file")
         
         # אתחול COM
         pythoncom.CoInitialize()
@@ -738,7 +738,7 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
             access_app = win32com.client.Dispatch("Access.Application")
             # יצירת מסד נתונים בגרסה 2000
             access_app.NewCurrentDatabase(mdb_path, 9)  # 9 = Access 2000
-            print("✅ יצר Access 2000 database")
+            print("OK: Created Access 2000 database")
             
             # יצירת טבלה 1: tblBituachHova_edit
             create_table1_sql = """
@@ -750,7 +750,7 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
             )
             """
             access_app.DoCmd.RunSQL(create_table1_sql)
-            print("✅ יצר טבלה 1")
+            print("OK: Created table 1")
             
             create_table2_sql = """
             CREATE TABLE tblBituachHovaMishari_edit (
@@ -761,7 +761,7 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
             )
             """
             access_app.DoCmd.RunSQL(create_table2_sql)
-            print("✅ יצר טבלה 2")
+            print("OK: Created table 2")
             
             create_table3_sql = """
             CREATE TABLE tblBituachHovaPrati_edit (
@@ -774,7 +774,7 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
             )
             """
             access_app.DoCmd.RunSQL(create_table3_sql)
-            print("✅ יצר טבלה 3")
+            print("OK: Created table 3")
 
             template_path = os.path.join(os.path.dirname(mdb_path), "kne.mdb")
             fallback = _read_mdb_fallback_from_file(template_path)
@@ -782,19 +782,19 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
             _insert_merged_rows_sql(access_app, effective_date, merged)
             
             # שמירה וסגירה - ללא Save() שגורם לשגיאה
-            print("✅ Access מוכן - לא צריך Save()")
+            print("OK: Access ready - no Save() needed")
             
             try:
                 access_app.CloseCurrentDatabase()
-                print("✅ Access נסגר")
+                print("OK: Access closed")
             except Exception as close_e:
-                print(f"⚠️ שגיאה בסגירת Access: {str(close_e)}")
+                print(f"WARNING: Error closing Access: {str(close_e)}")
             
             try:
                 access_app.Quit()
-                print("✅ Access יצא")
+                print("OK: Access quit")
             except Exception as quit_e:
-                print(f"⚠️ שגיאה ביציאה מ-Access: {str(quit_e)}")
+                print(f"WARNING: Error quitting Access: {str(quit_e)}")
             
         finally:
             # ניקוי COM
@@ -803,13 +803,13 @@ def create_real_access_mdb(mdb_path, effective_date, insurance_data):
         return mdb_path
             
     except Exception as e:
-        print(f"❌ שגיאה ביצירת Access 2000: {str(e)}")
+        print(f"ERROR: Failed to create Access 2000: {str(e)}")
         raise
 
 def prepare_all_tables_data(effective_date, insurance_data, fallback=None):
     """הכנת נתוני כל הטבלאות – תמיד 1+5+6 שורות (עם fallback מה-template)."""
-    print(f"🔍 מתחיל הכנת טבלאות...")
-    print(f"📅 תאריך יעיל: {effective_date}")
+    print(f"Starting table preparation...")
+    print(f"Effective date: {effective_date}")
 
     merged = build_merged_mdb_rows(effective_date, insurance_data, fallback)
 
@@ -827,9 +827,9 @@ def prepare_all_tables_data(effective_date, insurance_data, fallback=None):
             'rows': merged['private'],
         },
     }
-    print(f"✅ טבלה 1: {len(tables_data['tblBituachHova_edit']['rows'])} שורות")
-    print(f"✅ טבלה 2: {len(tables_data['tblBituachHovaMishari_edit']['rows'])} שורות")
-    print(f"✅ טבלה 3: {len(tables_data['tblBituachHovaPrati_edit']['rows'])} שורות")
+    print(f"OK: Table 1: {len(tables_data['tblBituachHova_edit']['rows'])} rows")
+    print(f"OK: Table 2: {len(tables_data['tblBituachHovaMishari_edit']['rows'])} rows")
+    print(f"OK: Table 3: {len(tables_data['tblBituachHovaPrati_edit']['rows'])} rows")
     return tables_data
 
 if __name__ == "__main__":

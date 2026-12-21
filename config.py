@@ -162,7 +162,7 @@ def ensure_directories_exist():
         
         for directory in directories:
             os.makedirs(directory, exist_ok=True)
-            print(f"תיקייה מוכנה: {directory}")
+            print(f"Folder ready: {directory}")
 
 def get_madadim_file_path(month, year):
     """מחזיר נתיב מלא לקובץ מדדים"""
@@ -202,5 +202,5 @@ def get_delek_mdb_path(day, month, year):
 
 if __name__ == "__main__":
     ensure_directories_exist()
-    print("\nכל התיקיות מוכנות!")
+    print("\nAll folders ready!")
 

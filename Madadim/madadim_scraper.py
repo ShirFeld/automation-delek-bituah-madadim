@@ -113,7 +113,7 @@ class MadadimScraper:
             f.write("-" * 15 + "\n")
             f.write("Consumer Price Index (CUUR0000SA0): \n")
         
-        print(f"נוצר קובץ: {file_path}")
+        print(f"Created file: {file_path}")
         return file_path
     
     def setup_driver(self):
@@ -150,10 +150,10 @@ class MadadimScraper:
         options.add_argument('--disable-in-process-stack-traces')
         
         try:
-            print("יוצר Chrome driver...")
+            print("Creating Chrome driver...")
             self.driver = webdriver.Chrome(options=options)
-            print("OK Chrome driver נוצר")
-            print("OK - Chrome driver נוצר")
+            print("OK: Chrome driver created")
+            print("OK: Chrome driver created")
             
             # הסרת כל המאפיינים שמסגירים אוטומציה - גרסה מתקדמת
             stealth_js = """
@@ -221,21 +221,21 @@ class MadadimScraper:
         };
             """
             self.driver.execute_script(stealth_js)
-            print("OK הגנות אנטי-זיהוי מתקדמות הופעלו")
+            print("OK: Anti-detection protections enabled")
             
             # הגדרת חלון
             self.driver.set_window_size(1936, 1048)  # גודל ספציפי שעבד
-            print("OK גודל חלון הוגדר")
+            print("OK: Window size set")
             
             self.wait = WebDriverWait(self.driver, 20)  # זמן המתנה ארוך יותר
-            print("OK WebDriverWait הוגדר")
+            print("OK: WebDriverWait configured")
             
-            print("Chrome driver מוכן לשימוש בהצלחה!")
+            print("OK: Chrome driver ready")
             return True
             
         except Exception as e:
             self._driver_error = str(e)
-            print(f"ERROR שגיאה בהגדרת דפדפן: {e}")
+            print(f"ERROR: Browser setup failed: {e}")
             self.driver = None
             self.wait = None
             return False
@@ -271,7 +271,7 @@ class MadadimScraper:
             "startPeriod": period,
             "endPeriod": period,
         }
-        print(f"מתחיל לשלוף את המדד: {indicator_name} (קוד: {indicator_code}) לחודש {period}")
+        print(f"Fetching index: {indicator_name} (code: {indicator_code}) for {period}")
         try:
             response = requests.get(
                 self.cbs_api_url,
@@ -282,7 +282,7 @@ class MadadimScraper:
             response.raise_for_status()
             data = response.json()
         except Exception as e:
-            print(f"ERROR שגיאה בקריאת API למדד {indicator_name}: {e}")
+            print(f"ERROR: CBS API call failed for index {indicator_name}: {e}")
             return None
 
         month_blocks = data.get("month") or []
@@ -298,17 +298,17 @@ class MadadimScraper:
             None,
         )
         if not matching:
-            print(f"ERROR לא נמצא ערך לחודש {period} במדד {indicator_name}")
+            print(f"ERROR: No value for {period} in index {indicator_name}")
             return None
 
         curr_base = matching.get("currBase") or {}
         value = curr_base.get("value")
         if value is None:
-            print(f"ERROR אין currBase.value למדד {indicator_name} בחודש {period}")
+            print(f"ERROR: No currBase.value for index {indicator_name} in {period}")
             return None
 
         formatted = self._format_cbs_value(value)
-        print(f"OK ערך המדד {indicator_name} לחודש {period}: '{formatted}'")
+        print(f"OK: Index {indicator_name} for {period}: '{formatted}'")
         return formatted
 
     def missing_cbs_indicators(self, cbs_values):
@@ -325,8 +325,8 @@ class MadadimScraper:
         missing = self.missing_cbs_indicators(cbs_values)
         if missing:
             print(
-                f"ERROR חסרים {len(missing)} מתוך {len(self.cbs_indicators)} "
-                f"מדדי למ\"ס — לא נוצר קובץ: {', '.join(missing)}"
+                f"ERROR: Missing {len(missing)} of {len(self.cbs_indicators)} "
+                f"CBS indices - no file created: {', '.join(missing)}"
             )
             return False, missing
 
@@ -347,30 +347,30 @@ class MadadimScraper:
         missing = self.missing_cbs_indicators(results)
         if missing:
             print(
-                f"חסרים מדדי למ\"ס ({len(missing)}/{len(self.cbs_indicators)}) "
-                f"— מדלגים על BLS ולא יוצרים קובץ"
+                f"WARNING: Missing CBS indices ({len(missing)}/{len(self.cbs_indicators)}) "
+                f"- skipping BLS, not creating a file"
             )
             return results, None
 
         try:
-            print("\nמתחיל לשלוף נתוני BLS...")
+            print("\nStarting BLS fetch...")
             if not self.setup_driver():
-                err = self._driver_error or "לא ניתן להפעיל את Chrome"
-                print(f"ERROR לא ניתן לשלוף BLS: {err}")
+                err = self._driver_error or "Could not start Chrome"
+                print(f"ERROR: Cannot fetch BLS: {err}")
             else:
                 bls_value = self.scrape_bls_cpi()
                 if bls_value:
-                    print(f"OK נתון BLS נשלף: {bls_value}")
+                    print(f"OK: BLS value fetched: {bls_value}")
                 else:
-                    print("ERROR לא הצליח לשלוף נתון BLS")
+                    print("ERROR: Failed to fetch BLS value")
 
             if not bls_value:
-                print("BLS לא עודכן / נכשל — מנסה US Inflation Calculator...")
+                print("WARNING: BLS not updated / failed - trying US Inflation Calculator...")
                 bls_value = self.scrape_us_inflation_cpi()
                 if bls_value:
-                    print(f"OK נתון CPI מגיבוי: {bls_value}")
+                    print(f"OK: CPI from fallback: {bls_value}")
                 else:
-                    print("ERROR גם אתר הגיבוי לא החזיר ערך CPI")
+                    print("ERROR: Fallback site also returned no CPI value")
         finally:
             self.close_driver()
 
@@ -438,33 +438,33 @@ class MadadimScraper:
             try:
                 self.driver.current_url
             except Exception:
-                print("ERROR - החלון נסגר, יוצר חלון חדש...")
+                print("ERROR: Browser window was closed, opening a new one...")
                 if not self.setup_driver():
                     return None
 
-            print(f"מתחיל לשלוף נתוני CPI מאתר BLS (ממתין עד {timeout} שניות)...")
+            print(f"Fetching CPI from BLS (waiting up to {timeout} seconds)...")
             self.driver.set_page_load_timeout(timeout)
             self.driver.set_script_timeout(timeout)
 
             try:
                 self.driver.get(self.bls_url)
             except TimeoutException:
-                print("WARNING טעינת BLS ארכה — ממשיכים עם מה שנטען")
+                print("WARNING: BLS page load timed out - continuing with what loaded")
 
-            print(f"מחפש נתונים לחודש: {period}, שנה: {prev_year}")
+            print(f"Looking for data for month: {period}, year: {prev_year}")
             while time.monotonic() - started < timeout:
                 self._act_like_human()
                 value = self._read_bls_month_value(prev_year, period)
                 if value:
-                    print(f"OK נתון CPI נשלף מ-BLS: '{value}'")
+                    print(f"OK: CPI value fetched from BLS: '{value}'")
                     return value
                 time.sleep(random.uniform(1.0, 2.0))
 
-            print(f"ERROR לא נמצא נתון לחודש {period}/{prev_year} ב-BLS תוך {timeout} שניות")
+            print(f"ERROR: No value for {period}/{prev_year} on BLS within {timeout} seconds")
             return None
 
         except Exception as e:
-            print(f"ERROR שגיאה בשליפת נתוני BLS: {e}")
+            print(f"ERROR: BLS fetch failed: {e}")
             import traceback
             traceback.print_exc()
             return None
@@ -474,7 +474,7 @@ class MadadimScraper:
         prev_year, prev_month = self.get_previous_period()
         html = None
         try:
-            print(f"שולף CPI מגיבוי: {self.us_inflation_cpi_url}")
+            print(f"Fetching CPI from fallback: {self.us_inflation_cpi_url}")
             response = requests.get(
                 self.us_inflation_cpi_url,
                 timeout=30,
@@ -489,14 +489,14 @@ class MadadimScraper:
             response.raise_for_status()
             html = response.text
         except Exception as e:
-            print(f"WARNING HTTP לגיבוי נכשל: {e}")
+            print(f"WARNING: Fallback HTTP request failed: {e}")
             if self.driver:
                 try:
                     self.driver.get(self.us_inflation_cpi_url)
                     time.sleep(3)
                     html = self.driver.page_source
                 except Exception as selenium_err:
-                    print(f"ERROR גם Selenium לגיבוי נכשל: {selenium_err}")
+                    print(f"ERROR: Fallback via Selenium also failed: {selenium_err}")
                     return None
             else:
                 return None
@@ -512,20 +512,20 @@ class MadadimScraper:
                     continue
                 parsed = self._parse_cpi_number(cells[prev_month])
                 if parsed:
-                    print(f"OK CPI מגיבוי לחודש {prev_month:02d}/{prev_year}: '{parsed}'")
+                    print(f"OK: Fallback CPI for {prev_month:02d}/{prev_year}: '{parsed}'")
                     return parsed
-                print(f"ERROR בגיבוי אין ערך מספרי לחודש {prev_month:02d}/{prev_year}: '{cells[prev_month]}'")
+                print(f"ERROR: Fallback has no numeric value for {prev_month:02d}/{prev_year}: '{cells[prev_month]}'")
                 return None
 
-        print(f"ERROR לא נמצאה שורת {prev_year} בטבלת הגיבוי")
+        print(f"ERROR: Row for {prev_year} not found in fallback table")
         return None
     
     def update_data_file_with_values(self, cbs_values, bls_value=None):
         """עדכון קובץ הנתונים עם הערכים שנשלפו"""
         file_path = self.get_file_path()
         
-        print(f"מעדכן קובץ: {file_path}")
-        print(f"מספר ערכי CBS לעדכון: {len(cbs_values) if cbs_values else 0}")
+        print(f"Updating file: {file_path}")
+        print(f"CBS values to update: {len(cbs_values) if cbs_values else 0}")
         
         # קריאת הקובץ הקיים
         with open(file_path, 'r', encoding='utf-8') as f:
@@ -535,55 +535,55 @@ class MadadimScraper:
         for indicator_name, value in cbs_values.items():
             # חיפוש השורה עם השם והקוד
             pattern = f"{indicator_name} ({self.cbs_indicators[indicator_name]}): "
-            print(f"מחפש דפוס: '{pattern}' עם ערך: {value}")
+            print(f"Looking for pattern: '{pattern}' with value: {value}")
             
             for i, line in enumerate(lines):
                 if line.startswith(pattern):
                     # החלפת השורה
                     lines[i] = f"{pattern}{value}\n"
-                    print(f"OK עודכנה שורה {i}: {indicator_name} = {value}")
+                    print(f"OK: Updated line {i}: {indicator_name} = {value}")
                     break
             else:
-                print(f"⚠️ לא נמצא דפוס: '{pattern}'")
+                print(f"WARNING: Pattern not found: '{pattern}'")
         
         if bls_value:
             bls_pattern = "Consumer Price Index (CUUR0000SA0): "
-            print(f"מחפש דפוס BLS: '{bls_pattern}' עם ערך: {bls_value}")
+            print(f"Looking for BLS pattern: '{bls_pattern}' with value: {bls_value}")
             
             for i, line in enumerate(lines):
                 if line.startswith(bls_pattern):
                     lines[i] = f"{bls_pattern}{bls_value}\n"
-                    print(f"OK עודכנה שורה {i}: BLS = {bls_value}")
+                    print(f"OK: Updated line {i}: BLS = {bls_value}")
                     break
             else:
-                print(f"⚠️ לא נמצא דפוס BLS: '{bls_pattern}'")
+                print(f"WARNING: BLS pattern not found: '{bls_pattern}'")
         
         # כתיבה חזרה לקובץ
         with open(file_path, 'w', encoding='utf-8') as f:
             f.writelines(lines)
         
-        print(f"הקובץ עודכן בהצלחה: {file_path}")
+        print(f"OK: File updated successfully: {file_path}")
 
 if __name__ == "__main__":
     scraper = MadadimScraper()
-    print(f"שם הקובץ לחודש קודם: {scraper.get_previous_month_filename()}")
+    print(f"Previous-month file name: {scraper.get_previous_month_filename()}")
 
-    print("\nמתחיל לשלוף את כל המדדים...")
-    print(f"מספר מדדי CBS: {len(scraper.cbs_indicators)}")
+    print("\nFetching all indices...")
+    print(f"CBS indices: {len(scraper.cbs_indicators)}")
 
     cbs_results, bls_value = scraper.scrape_all_cbs_indicators()
     saved, missing = scraper.save_complete_cbs_file(cbs_results, bls_value)
 
     if saved:
-        print(f"\nOK סיכום התוצאות:")
-        print(f"מדדי CBS שנשלפו: {len(cbs_results)}")
+        print(f"\nOK: Results summary:")
+        print(f"CBS indices fetched: {len(cbs_results)}")
         for name, value in cbs_results.items():
             print(f"  - {name}: {value}")
         if bls_value:
-            print(f"מדד BLS: {bls_value}")
+            print(f"BLS index: {bls_value}")
     else:
-        print("ERROR לא נוצר קובץ — הלמ\"ס עדיין לא סיימה להעלות את כל המדדים")
+        print("ERROR: No file created - CBS has not published all indices yet")
         for name in missing:
-            print(f"  - חסר: {name}")
+            print(f"  - Missing: {name}")
 
-    print("שליפת כל המדדים הושלמה")
+    print("Done fetching all indices")

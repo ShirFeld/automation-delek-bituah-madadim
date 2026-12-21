@@ -21,3 +21,6 @@ config_local.py
 # Generated / leftover files
 *.mdb
 *.lnk
+
+# App logs
+logs/

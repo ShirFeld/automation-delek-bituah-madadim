@@ -91,7 +91,7 @@ def backup_files(paths):
         if os.path.exists(path):
             os.makedirs(target, exist_ok=True)
             shutil.copy2(path, target)
-            log(f"גיבוי: {path} -> {target}")
+            log(f"Backup: {path} -> {target}")
 
 
 def load_state():
@@ -112,7 +112,7 @@ def acquire_lock():
         age = time.time() - os.path.getmtime(LOCK_FILE)
         if age < LOCK_STALE_SECONDS:
             return False
-        log("נמצאה נעילה ישנה — מסירים")
+        log("Found a stale lock - removing it")
         os.remove(LOCK_FILE)
     with open(LOCK_FILE, "w") as f:
         f.write(f"{os.getpid()} {datetime.now().isoformat()}")
@@ -181,7 +181,7 @@ def _make_fuel_scraper():
         setattr(fs.messagebox, name, lambda *a, **k: None)
     scraper = fs.ModernFuelScraper()
     scraper.root.withdraw()
-    scraper.update_status = lambda m: log(f"דלק: {m}")
+    scraper.update_status = lambda m: log(f"Fuel: {m}")
     scraper.display_results = lambda data: None
     return fs, scraper
 
@@ -194,7 +194,7 @@ def check_fuel(auto_run):
             soup = BeautifulSoup(fs._fetch_paz_html_http(), "html.parser")
             fuel_data = scraper.extract_fuel_data(soup)
         except Exception as e:
-            log(f"דלק: שליפת פז ב-HTTP נכשלה: {e}")
+            log(f"ERROR: Fuel: Paz HTTP fetch failed: {e}")
             fuel_data = []
         if not fuel_data:
             return Result("fuel", ERROR, "לא הצלחתי לקרוא את מחירון פז",
@@ -204,7 +204,7 @@ def check_fuel(auto_run):
         effective = fs._effective_date_from_fuel_data(fuel_data)
         date_key = effective.strftime("%y/%m/%d")
         site = _fuel_prices_agorot(fuel_data)
-        log(f"דלק: פז תקף מ-{effective:%d/%m/%Y}: {site}")
+        log(f"Fuel: Paz prices effective from {effective:%d/%m/%Y}: {site}")
 
         allow_empty_atzmai = datetime.now().date() > (
             effective.date() + timedelta(days=getattr(config, "DELEK_SELF_SERVICE_RETRY_DAYS", 3)))
@@ -236,7 +236,7 @@ def check_fuel(auto_run):
             return Result("fuel", NEEDS_RUN, f"יש מחירון חדש מ-{effective:%d/%m/%Y} — צריך להריץ",
                           price_lines, key=date_key)
 
-        log("דלק: יש מחירון חדש — מריץ עדכון")
+        log("Fuel: new price list found - running update")
         backup_files([local_path])
         scraper.scrape_fuel_prices()
 
@@ -297,14 +297,14 @@ def check_insurance(auto_run):
     if not auto_run:
         return Result("insurance", NEEDS_RUN, f"אין עדיין נתונים ל-{target_label} — צריך להריץ", key=target)
 
-    log(f"ביטוח: אין שורה ל-{target} — מריץ שליפה מלאה")
+    log(f"Insurance: no line for {target} - running full scrape")
     backup_files([local_path])
     from BituahRechev.insurance_scraper import InsuranceScraper
     scraper = InsuranceScraper()
     try:
         results = scraper.scrape_all_insurance_data(
-            update_callback=lambda m: log(f"ביטוח: {m}"),
-            display_callback=lambda m: log(f"ביטוח: {m}"),
+            update_callback=lambda m: log(f"Insurance: {m}"),
+            display_callback=lambda m: log(f"Insurance: {m}"),
             require_complete=True,
         )
     finally:
@@ -373,7 +373,7 @@ def check_madadim(auto_run):
                      for name, code in scraper.cbs_indicators.items()}
         missing = [name for name, value in available.items() if not value]
         if missing:
-            log(f"מדדים: {period} — חסרים {len(missing)}/{total} בלמ\"ס, מחכים")
+            log(f"Indices: {period} - {len(missing)}/{total} still missing at CBS, waiting")
             return Result("madadim", WAITING, f"הלמ\"ס עוד לא פרסמה את כל המדדים ל-{period}",
                           key=f"{period}|{len(missing)}")
 
@@ -381,7 +381,7 @@ def check_madadim(auto_run):
         what = "חסר מדד BLS בקובץ" if file_complete else "כל מדדי הלמ\"ס פורסמו"
         return Result("madadim", NEEDS_RUN, f"{what} ל-{period} — צריך להריץ", key=period)
 
-    log(f"מדדים: מריץ שליפה ל-{period}")
+    log(f"Indices: running fetch for {period}")
     backup_files([path])
     cbs_values, bls_value = scraper.scrape_all_cbs_indicators()
     saved, missing = scraper.save_complete_cbs_file(cbs_values, bls_value)
@@ -465,11 +465,11 @@ def publish_to_files(result, state):
     if published.get(source) == info["key"]:
         if result.status == PENDING:
             # כבר הועבר ל-Files — מחכים להעלאה, אין צורך בתזכורת
-            log(f"{name}: כבר הועבר ל-Files — מחכה להעלאה")
+            log(f"{name}: already moved to Files - waiting for upload")
             return Result(source, OK, "הועבר ל-Files, מחכה להעלאה", key=result.key)
         return result
 
-    log(f"{name}: מעביר ל-{config.UPDATE_MONTH_FILES_PATH}")
+    log(f"{name}: moving to {config.UPDATE_MONTH_FILES_PATH}")
     pub = kne_publisher.publish(source, info["kne"], info["param"])
     lines = list(result.lines) if result.status == UPDATED else []
     lines.append(f"<b>העברה ל-{config.UPDATE_MONTH_FILES_PATH}:</b>")
@@ -560,16 +560,16 @@ def run(sources, auto_run, email):
     save_state(state)
 
     if not to_notify:
-        log("אין מה לדווח")
+        log("Nothing to report")
         return
     subject, html = build_email(to_notify)
     if email:
         try:
             send_email(subject, html)
-            log(f"נשלח מייל: {subject}")
+            log(f"Email sent: {subject}")
         except Exception as e:
             traceback.print_exc()
-            log(f"ERROR שליחת מייל נכשלה: {e}")
+            log(f"ERROR: Sending email failed: {e}")
     else:
         log(f"[--no-email] {subject}\n{html}")
 
@@ -608,13 +608,13 @@ def main():
         sys.stdout = Tee(sys.__stdout__, log_file)
         sys.stderr = Tee(sys.__stderr__, log_file)
 
-    log(f"########## בדיקה יומית התחילה ({' '.join(sys.argv[1:]) or 'רגילה'}) ##########")
+    log(f"########## Daily check started ({' '.join(sys.argv[1:]) or 'regular'}) ##########")
     skip_days = getattr(config, "AUTO_CHECK_SKIP_DAYS", ())
     if datetime.now().day in skip_days and not args.ignore_skip_days:
-        log(f"היום ה-{datetime.now().day} בחודש — הבדיקה מושבתת בימים {', '.join(map(str, skip_days))}. יוצאים.")
+        log(f"Day {datetime.now().day} of the month - the check is disabled on days {', '.join(map(str, skip_days))}. Exiting.")
         return
     if not acquire_lock():
-        log("בדיקה אחרת כבר רצה — יוצאים")
+        log("Another check is already running - exiting")
         return
     try:
         auto_run = getattr(config, "AUTO_RUN_UPDATES", True) and not args.check_only
@@ -622,7 +622,7 @@ def main():
         run(sources, auto_run=auto_run, email=not args.no_email)
     finally:
         release_lock()
-        log("########## בדיקה יומית הסתיימה ##########")
+        log("########## Daily check finished ##########")
 
 
 if __name__ == "__main__":

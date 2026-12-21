@@ -6,8 +6,36 @@ from tkinter import ttk
 import sys
 import os
 import threading
+import traceback
+import subprocess
+import queue
 from datetime import datetime, timedelta
+
+# לכידת הלוג (קובץ יומי + חלון לוג) — לפני כל ייבוא שמדפיס
+import app_logging
+app_logging.setup()
+
 import config
+
+
+def _hide_chromedriver_console():
+    """בלי חלון CMD לתוכנה, chromedriver היה מקפיץ חלון שחור משלו — מסתירים אותו"""
+    if os.name != 'nt':
+        return
+    try:
+        from selenium.webdriver.common.service import Service as _SeleniumService
+    except ImportError:
+        return
+    original_init = _SeleniumService.__init__
+
+    def init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        self.creation_flags |= subprocess.CREATE_NO_WINDOW
+
+    _SeleniumService.__init__ = init
+
+
+_hide_chromedriver_console()
 
 import customtkinter as ctk
 
@@ -38,6 +66,7 @@ COLORS = {
     'error': '#DC2626',
     'neutral': '#E2E8F0',
     'neutral_hover': '#CBD5E1',
+    'warning': '#D97706',
 }
 
 FONT_FAMILY = 'Segoe UI'
@@ -93,8 +122,18 @@ class MainApplication:
             'text': ctk.CTkFont(FONT_FAMILY, 13),
             'small': ctk.CTkFont(FONT_FAMILY, 12),
         }
+        self.log_window = None
         self.setup_main_window()
         self.create_layout()
+
+        # כשל → פתיחת חלון הלוג אוטומטית
+        app_logging.on_failure(lambda reason: self.root.after(0, lambda: self.show_log_window(reason)))
+        self.root.report_callback_exception = self._on_tk_exception
+
+    def _on_tk_exception(self, exc_type, exc_value, exc_tb):
+        print("ERROR: unhandled exception in UI callback:", file=sys.stderr)
+        traceback.print_exception(exc_type, exc_value, exc_tb)
+        app_logging.report_failure(f"Unhandled error: {exc_value}")
 
     # ------------------------------------------------------------ מבנה כללי
 
@@ -189,10 +228,25 @@ class MainApplication:
             button.pack(fill='x', padx=14, pady=3)
             self.nav_buttons[key] = button
 
+        RButton(
+            sidebar,
+            text="📄   לוג",
+            font=self.fonts['nav'],
+            anchor='e',
+            height=40,
+            corner_radius=10,
+            fg_color='transparent',
+            border_width=1,
+            border_color=COLORS['sidebar_hover'],
+            hover_color=COLORS['sidebar_hover'],
+            text_color=COLORS['sidebar_text'],
+            command=self.show_log_window,
+        ).pack(side='bottom', fill='x', padx=14, pady=(0, 4))
+
         RLabel(
             sidebar, text=datetime.now().strftime("%d/%m/%Y"), font=self.fonts['small'],
             text_color=COLORS['sidebar_muted'], anchor='e'
-        ).pack(side='bottom', fill='x', padx=20, pady=18)
+        ).pack(side='bottom', fill='x', padx=20, pady=(4, 18))
 
     def show_page(self, key):
         for name, page in self.pages.items():
@@ -298,7 +352,12 @@ class MainApplication:
         def update_status(message):
             self.root.after(0, lambda m=message: status_label.configure(text=f"{m}  ●"))
 
+        fuel_state = {'got_results': False}
+
         def display_results(fuel_data):
+            if fuel_data:
+                fuel_state['got_results'] = True
+
             def _fill():
                 for item in result_table.get_children():
                     result_table.delete(item)
@@ -312,9 +371,11 @@ class MainApplication:
 
         def start_scraping():
             start_button.configure(state='disabled', text="מעבד...")
+            fuel_state['got_results'] = False
 
             def scrape_task():
                 try:
+                    print("--- Fuel: starting fetch ---")
                     # יצירת instance חדש של המחלץ
                     temp_scraper = ModernFuelScraper()
                     temp_scraper.root.destroy()
@@ -325,10 +386,13 @@ class MainApplication:
 
                     # מריץ את כל הלוגיקה מ-fuel_scraper.py
                     temp_scraper.scrape_fuel_prices()
+                    if not fuel_state['got_results']:
+                        app_logging.report_failure("Fuel: no prices were retrieved")
 
                 except Exception as e:
                     update_status(f"שגיאה: {str(e)}")
-                    print(f"שגיאה בשליפת נתונים: {str(e)}")
+                    traceback.print_exc()
+                    app_logging.report_failure(f"Fuel: {e}")
                     from tkinter import messagebox
                     messagebox.showerror("שגיאה", f"אירעה שגיאה:\n{str(e)}")
 
@@ -412,6 +476,7 @@ class MainApplication:
                 results = {}
                 try:
                     from BituahRechev.insurance_scraper import InsuranceScraper
+                    print("--- Insurance: starting full fetch ---")
 
                     scraper = InsuranceScraper()
                     results = scraper.scrape_all_insurance_data(
@@ -420,6 +485,7 @@ class MainApplication:
                     )
                 except Exception as e:
                     display_results(f"❌ שגיאה: {str(e)}")
+                    traceback.print_exc()
                     results = {'error': str(e), 'total_success': 0}
                 finally:
                     if scraper:
@@ -428,6 +494,21 @@ class MainApplication:
                     def finish_ui():
                         from tkinter import messagebox
                         combined_button.configure(state='normal', text=button_text)
+                        failure = None
+                        if results.get('error'):
+                            failure = f"Insurance: {results['error']}"
+                        elif results.get('insufficient_data'):
+                            failure = f"Insurance: no data retrieved ({results.get('scraped_count', 0)}/37)"
+                        elif results.get('total_success', 0) <= 0:
+                            failure = "Insurance: could not reach the site or no data found"
+                        elif results.get('partial_data'):
+                            failure = f"Insurance: partial data ({results.get('total_success', 0)}/37)"
+                        elif not results.get('mdb_path'):
+                            failure = "Insurance: KNE/MDB file was not created"
+                        elif not results.get('par_rech_updated'):
+                            failure = "Insurance: par_rech.dat was not updated"
+                        if failure:
+                            app_logging.report_failure(failure)
                         if results.get('error'):
                             messagebox.showerror("שגיאה", f"שגיאה: {results['error']}")
                         elif results.get('insufficient_data'):
@@ -524,6 +605,7 @@ class MainApplication:
 
         def scrape_task():
             try:
+                print("--- Indices: starting fetch ---")
                 scraper = MadadimScraper()
 
                 def update_status(msg):
@@ -574,6 +656,9 @@ class MainApplication:
                         if bls_value:
                             results_text += f"• Consumer Price Index (BLS): {bls_value}\n"
                         self._madadim_result(results_text)
+                        if not bls_value:
+                            self._madadim_result("מדד BLS עדיין לא זמין — השדה נשאר ריק בקובץ.",
+                                                 COLORS['warning'])
                     elif missing:
                         missing_lines = "\n".join(f"• {name}" for name in missing)
                         self._madadim_result(
@@ -588,10 +673,14 @@ class MainApplication:
                             "לא הצלחנו לשלוף מדדים. בדקי חיבור לאינטרנט (ול-Chrome עבור מדד BLS) ונסי שוב.",
                             COLORS['error'],
                         )
+                        app_logging.report_failure("Indices: could not fetch the indices")
 
                 self.root.after(0, show_results)
 
             except Exception as e:
+                traceback.print_exc()
+                app_logging.report_failure(f"Indices: {e}")
+
                 def show_error(err=e):
                     for widget in self.results_frame.winfo_children():
                         widget.destroy()
@@ -613,9 +702,127 @@ class MainApplication:
             cancel.set()
         self.madadim_cancel_button.pack_forget()
 
+    # ------------------------------------------------------------ חלון לוג
+
+    def show_log_window(self, failure_reason=None):
+        """פתיחת חלון הלוג (או הבאתו לקדמה). failure_reason — מציג פס אדום עם סיבת הכשל"""
+        if self.log_window is None or not self.log_window.winfo_exists():
+            self.log_window = LogWindow(self.root)
+        self.log_window.show(failure_reason)
+
     def run(self):
         """הפעלת האפליקציה הראשית"""
         self.root.mainloop()
+
+
+class LogWindow(ctk.CTkToplevel):
+    """חלון לוג חי: מציג את כל ההדפסות של התוכנה (באנגלית), עם הדגשת שגיאות"""
+
+    LEVEL_COLORS = {'error': '#F87171', 'warning': '#FBBF24', 'ok': '#4ADE80', 'info': '#E2E8F0'}
+
+    def __init__(self, master):
+        super().__init__(master, fg_color=COLORS['background'])
+        self.title("Log")
+        self.geometry("980x560")
+        self.minsize(640, 320)
+        self._queue = queue.Queue()
+
+        self.banner = ctk.CTkFrame(self, fg_color='#FEE2E2', corner_radius=10)
+        self.banner_label = RLabel(self.banner, text="", font=ctk.CTkFont(FONT_FAMILY, 13, 'bold'),
+                                   text_color=COLORS['error'], anchor='e', justify='right')
+        self.banner_label.pack(fill='x', padx=14, pady=10)
+
+        toolbar = ctk.CTkFrame(self, fg_color='transparent')
+        toolbar.pack(fill='x', padx=16, pady=(14, 8))
+        self.toolbar = toolbar
+        for text, command in (("Open logs folder", self.open_folder),
+                              ("Copy all", self.copy_all),
+                              ("Clear view", self.clear_view)):
+            ctk.CTkButton(
+                toolbar, text=text, command=command, height=32, width=130, corner_radius=8,
+                font=ctk.CTkFont(FONT_FAMILY, 12), fg_color=COLORS['surface'],
+                hover_color=COLORS['neutral'], text_color=COLORS['text'],
+                border_width=1, border_color=COLORS['border'],
+            ).pack(side='left', padx=(0, 8))
+        ctk.CTkLabel(toolbar, text=app_logging.get_log_dir(), font=ctk.CTkFont(FONT_FAMILY, 11),
+                     text_color=COLORS['text_secondary'], anchor='e').pack(side='right', fill='x', expand=True)
+
+        self.text = ctk.CTkTextbox(
+            self, font=ctk.CTkFont('Consolas', 12), wrap='none', corner_radius=10,
+            fg_color='#0F172A', text_color='#E2E8F0', border_width=0,
+            scrollbar_button_color='#334155', scrollbar_button_hover_color='#475569',
+        )
+        self.text.pack(fill='both', expand=True, padx=16, pady=(0, 16))
+        for level, color in self.LEVEL_COLORS.items():
+            self.text.tag_config(level, foreground=color)
+
+        for line, level in app_logging.get_lines():
+            self._append(line, level)
+        self.text.see('end')
+        self.text.configure(state='disabled')
+
+        app_logging.add_listener(self._on_line)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._poll()
+
+    def show(self, failure_reason=None):
+        if failure_reason:
+            self.banner_label.configure(text=f"משהו נכשל: {failure_reason}\nהפרטים בלוג למטה (שורות אדומות).")
+            self.banner.pack(fill='x', padx=16, pady=(14, 0), before=self.toolbar)
+        self.deiconify()
+        self.text.see('end')
+        # ב-Windows חלון CTkToplevel חדש נדחף לפעמים מאחורי החלון הראשי — מביאים לקדמה אחרי רגע
+        self.after(200, self._bring_to_front)
+
+    def _bring_to_front(self):
+        self.lift()
+        self.attributes('-topmost', True)
+        self.after(100, lambda: self.attributes('-topmost', False))
+        self.focus_force()
+
+    def _on_line(self, line, level):
+        self._queue.put((line, level))  # נקרא מכל thread
+
+    def _poll(self):
+        if not self.winfo_exists():
+            return
+        lines = []
+        try:
+            while True:
+                lines.append(self._queue.get_nowait())
+        except queue.Empty:
+            pass
+        if lines:
+            at_bottom = self.text.yview()[1] >= 0.999
+            self.text.configure(state='normal')
+            for line, level in lines:
+                self._append(line, level)
+            self.text.configure(state='disabled')
+            if at_bottom:
+                self.text.see('end')
+        self.after(250, self._poll)
+
+    def _append(self, line, level):
+        self.text.insert('end', line + "\n", level)
+
+    def open_folder(self):
+        folder = app_logging.get_log_dir()
+        os.makedirs(folder, exist_ok=True)
+        os.startfile(folder)
+
+    def copy_all(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.text.get('1.0', 'end'))
+
+    def clear_view(self):
+        self.text.configure(state='normal')
+        self.text.delete('1.0', 'end')
+        self.text.configure(state='disabled')
+        self.banner.pack_forget()
+
+    def close(self):
+        app_logging.remove_listener(self._on_line)
+        self.destroy()
 
 
 def main():
