@@ -106,6 +106,27 @@ def _access_effective_date_for_com(access_app, effective_date_str):
     return access_app.Eval(f"DateSerial({dt.year}, {dt.month}, {dt.day})")
 
 
+def _open_dao_engine():
+    """מנוע DAO: ACE (Office 2007 ומעלה), ואם אין — Jet הישן.
+    כותבים ל-MDB ישירות דרך DAO ולא דרך Access.Application, שנתקע כשהופעל מתוך thread."""
+    last_error = None
+    for prog_id in ("DAO.DBEngine.120", "DAO.DBEngine.36"):
+        try:
+            return win32com.client.Dispatch(prog_id)
+        except Exception as e:
+            last_error = e
+    raise RuntimeError(f"DAO engine not available: {last_error}")
+
+
+def _dao_effective_date(effective_date_str):
+    """
+    תאריך לשדה Date/Time כמספר OLE (ימים מאז 30/12/1899).
+    כך אין הזזת timezone (Python datetime בחצות היה מוצג 21:00 של היום הקודם).
+    """
+    dt = datetime.strptime(effective_date_str, "%d/%m/%Y")
+    return float((dt - datetime(1899, 12, 30)).days)
+
+
 COMMERCIAL_AGES = [17, 21, 24, 40, 50]
 COMMERCIAL_AGE_GROUPS = ['17-20', '21-23', '24-39', '40-49', '50- ומעלה']
 PRIVATE_AGES = [17, 21, 24, 30, 40, 50]
@@ -188,18 +209,22 @@ def _read_mdb_fallback_from_file(mdb_path):
     if not HAS_WIN32COM or not os.path.exists(mdb_path):
         return _empty_mdb_fallback()
     pythoncom.CoInitialize()
+    db = None
     try:
-        access_app = win32com.client.Dispatch("Access.Application")
-        access_app.OpenCurrentDatabase(mdb_path)
-        fallback = _read_mdb_fallback_from_db(access_app.CurrentDb())
-        access_app.CloseCurrentDatabase()
-        access_app.Quit()
+        db = _open_dao_engine().OpenDatabase(mdb_path, False, True)  # קריאה בלבד
+        fallback = _read_mdb_fallback_from_db(db)
         print(f"OK: Read fallback values from {os.path.basename(mdb_path)}")
         return fallback
     except Exception as e:
         print(f"WARNING: Could not read fallback from {mdb_path}: {e}")
         return _empty_mdb_fallback()
     finally:
+        if db is not None:
+            try:
+                db.Close()
+            except Exception:
+                pass
+        db = None
         pythoncom.CoUninitialize()
 
 
@@ -644,17 +669,16 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
         
         # אתחול COM
         pythoncom.CoInitialize()
-        
+        db = None
+
         try:
-            # פתיחת הקובץ המועתק
-            access_app = win32com.client.Dispatch("Access.Application")
-            access_app.OpenCurrentDatabase(mdb_path)
-            print("OK: Opened copied MDB file")
+            # פתיחת הקובץ המועתק ישירות דרך DAO (בלי להפעיל את אפליקציית Access)
+            db = _open_dao_engine().OpenDatabase(mdb_path)
+            print("OK: Opened copied MDB file (DAO)")
 
             # ניקוי נתונים קיימים מה-template (לעיתים נשאר תאריך החודש הנוכחי)
-            db = access_app.CurrentDb()
-            access_date = _access_effective_date_for_com(access_app, effective_date)
-            print(f"Date to write to MDB: {effective_date} (DateSerial)")
+            access_date = _dao_effective_date(effective_date)
+            print(f"Date to write to MDB: {effective_date}")
 
             # קריאת ערכי fallback מה-template לפני מחיקה (כמו par_rech שומר ערכים קודמים)
             fallback = _read_mdb_fallback_from_db(db)
@@ -703,15 +727,22 @@ def create_mdb_from_template(mdb_path, effective_date, insurance_data, template_
                 recordset3.Update()
                 print(f"OK: Private vehicle, age {age}: {ad1_value}, {ad2_value}, {ad3_value}, {ad4_value}")
             recordset3.Close()
-            
+
             # סגירת הקובץ
-            access_app.CloseCurrentDatabase()
-            access_app.Quit()
-            print("OK: Closed Access")
-            
+            db.Close()
+            db = None
+            print("OK: Closed database")
+
             return mdb_path
-            
+
         finally:
+            # שחרור אובייקטי ה-COM לפני CoUninitialize — אחרת עלול להיתקע
+            if db is not None:
+                try:
+                    db.Close()
+                except Exception:
+                    pass
+            db = recordset = recordset2 = recordset3 = None
             pythoncom.CoUninitialize()
             
     except Exception as e:
