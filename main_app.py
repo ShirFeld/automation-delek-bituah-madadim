@@ -6,6 +6,7 @@ from tkinter import ttk
 import sys
 import os
 import threading
+from datetime import datetime, timedelta
 import config
 
 # ייבוא התוכנה הקיימת לדלק
@@ -13,6 +14,9 @@ from UpdateDelek.fuel_scraper import ModernFuelScraper
 
 # ייבוא תוכנת המדדים
 from Madadim.madadim_scraper import MadadimScraper
+
+# כל כמה זמן לבדוק שוב אם הלמ"ס העלתה את כל המדדים
+MADADIM_RECHECK_SECONDS = 120
 
 class MainApplication:
     def __init__(self):
@@ -676,7 +680,22 @@ class MainApplication:
             cursor='hand2',
             command=self.fetch_all_madadim
         )
-        self.madadim_fetch_button.pack(padx=10)
+        self.madadim_fetch_button.pack(side='right', padx=10)
+
+        # כפתור ביטול ההמתנה — מוצג רק כשמחכים שהלמ"ס תעלה את כל המדדים
+        self.madadim_cancel_button = tk.Button(
+            buttons_frame,
+            text="הפסק המתנה",
+            font=self.fonts['button'],
+            bg='#e0e0e0',
+            fg='black',
+            relief='flat',
+            bd=0,
+            padx=20,
+            pady=10,
+            cursor='hand2',
+            command=self.cancel_madadim_wait
+        )
         
         # מסגרת לתוצאות
         self.results_frame = tk.Frame(self.madadim_app_frame, bg='#f0f0f0')
@@ -704,6 +723,7 @@ class MainApplication:
         self._madadim_status_label.pack(pady=10)
 
         self._madadim_running = True
+        self._madadim_cancel = threading.Event()
         self.madadim_fetch_button.config(state='disabled', text="שולף מדדים...")
 
         def scrape_task():
@@ -713,7 +733,36 @@ class MainApplication:
                 def update_status(msg):
                     self.root.after(0, lambda: self._madadim_status_label.config(text=msg))
 
-                update_status("שולף מדדים מ-API הלמ\"ס, ואחר כך מדד BLS (Chrome)...")
+                # בדיקה ב-API בלבד: מחכים עד שהלמ"ס תעלה את כל המדדים, בלי לסגור את התוכנה
+                total = len(scraper.cbs_indicators)
+                while True:
+                    update_status("בודק אם כל מדדי הלמ\"ס כבר באתר...")
+                    available = {name: scraper.scrape_cbs_indicator(name, code)
+                                 for name, code in scraper.cbs_indicators.items()}
+                    missing_now = [name for name, value in available.items() if not value]
+                    if not missing_now:
+                        break
+                    next_check = (datetime.now() + timedelta(seconds=MADADIM_RECHECK_SECONDS)).strftime('%H:%M')
+                    missing_lines = "\n".join(f"• {name}" for name in missing_now)
+                    update_status(
+                        f"הלמ\"ס עדיין לא העלתה את כל המדדים — חסרים {len(missing_now)} מתוך {total}:\n"
+                        f"{missing_lines}\n\n"
+                        f"ממתין ובודק שוב כל {MADADIM_RECHECK_SECONDS // 60} דקות (בדיקה הבאה ב-{next_check}).\n"
+                        "כשכל המדדים יעלו — השליפה תתחיל אוטומטית. אל תסגרי את התוכנה."
+                    )
+                    self.root.after(0, lambda: (
+                        self.madadim_fetch_button.config(text="ממתין למדדים..."),
+                        self.madadim_cancel_button.pack(side='right', padx=10),
+                    ))
+                    if self._madadim_cancel.wait(MADADIM_RECHECK_SECONDS):
+                        update_status("ההמתנה הופסקה. אפשר ללחוץ שוב על הכפתור מתי שתרצי.")
+                        return
+
+                self.root.after(0, lambda: (
+                    self.madadim_cancel_button.pack_forget(),
+                    self.madadim_fetch_button.config(text="שולף מדדים..."),
+                ))
+                update_status("כל מדדי הלמ\"ס באתר! שולף מדדים מ-API הלמ\"ס, ואחר כך מדד BLS (Chrome)...")
                 cbs_results, bls_value = scraper.scrape_all_cbs_indicators()
                 saved, missing = scraper.save_complete_cbs_file(cbs_results, bls_value)
 
@@ -787,10 +836,18 @@ class MainApplication:
             finally:
                 def finish():
                     self._madadim_running = False
+                    self.madadim_cancel_button.pack_forget()
                     self.madadim_fetch_button.config(state='normal', text="שלוף את כל המדדים")
                 self.root.after(0, finish)
 
         threading.Thread(target=scrape_task, daemon=True).start()
+
+    def cancel_madadim_wait(self):
+        """הפסקת ההמתנה למדדי הלמ\"ס"""
+        cancel = getattr(self, '_madadim_cancel', None)
+        if cancel:
+            cancel.set()
+        self.madadim_cancel_button.pack_forget()
 
     def run(self):
         """הפעלת האפליקציה הראשית"""
