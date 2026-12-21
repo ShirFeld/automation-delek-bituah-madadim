@@ -9,7 +9,9 @@ import threading
 from datetime import datetime, timedelta
 import config
 
-# ייבוא התוכנה הקיימת לדלק
+import customtkinter as ctk
+
+# ייבוא תוכנת הדלק
 from UpdateDelek.fuel_scraper import ModernFuelScraper
 
 # ייבוא תוכנת המדדים
@@ -18,567 +20,399 @@ from Madadim.madadim_scraper import MadadimScraper
 # כל כמה זמן לבדוק שוב אם הלמ"ס העלתה את כל המדדים
 MADADIM_RECHECK_SECONDS = 120
 
+# צבעי העיצוב
+COLORS = {
+    'primary': '#2563EB',
+    'primary_hover': '#1D4ED8',
+    'primary_soft': '#E8F0FE',
+    'background': '#F4F6FB',
+    'surface': '#FFFFFF',
+    'border': '#E3E8F0',
+    'sidebar': '#0F172A',
+    'sidebar_hover': '#1E293B',
+    'sidebar_text': '#CBD5E1',
+    'sidebar_muted': '#64748B',
+    'text': '#0F172A',
+    'text_secondary': '#64748B',
+    'success': '#16A34A',
+    'error': '#DC2626',
+    'neutral': '#E2E8F0',
+    'neutral_hover': '#CBD5E1',
+}
+
+FONT_FAMILY = 'Segoe UI'
+
+RLE, PDF = '\u202b', '\u202c'
+
+
+def rtl(text):
+    """עוטף כל שורה בסימון כיוון מימין לשמאל, כדי שמספרים וסימני פיסוק יוצגו במקום הנכון"""
+    if not isinstance(text, str):
+        return text
+    return "\n".join(RLE + line.replace(RLE, '').replace(PDF, '') + PDF if line.strip() else line
+                     for line in text.split("\n"))
+
+
+class RLabel(ctk.CTkLabel):
+    """תווית עם טקסט מימין לשמאל"""
+    def __init__(self, *args, text="", **kwargs):
+        super().__init__(*args, text=rtl(text), **kwargs)
+
+    def configure(self, require_redraw=False, **kwargs):
+        if 'text' in kwargs:
+            kwargs['text'] = rtl(kwargs['text'])
+        super().configure(require_redraw=require_redraw, **kwargs)
+
+
+class RButton(ctk.CTkButton):
+    """כפתור עם טקסט מימין לשמאל"""
+    def __init__(self, *args, text="", **kwargs):
+        super().__init__(*args, text=rtl(text), **kwargs)
+
+    def configure(self, require_redraw=False, **kwargs):
+        if 'text' in kwargs:
+            kwargs['text'] = rtl(kwargs['text'])
+        super().configure(require_redraw=require_redraw, **kwargs)
+
+
 class MainApplication:
     def __init__(self):
-        self.root = tk.Tk()
+        ctk.set_appearance_mode("light")
+        ctk.set_default_color_theme("blue")
+        self.root = ctk.CTk(fg_color=COLORS['background'])
+        self.colors = COLORS
+        self.fonts = {
+            'app_title': ctk.CTkFont(FONT_FAMILY, 18, 'bold'),
+            'app_subtitle': ctk.CTkFont(FONT_FAMILY, 11),
+            'nav': ctk.CTkFont(FONT_FAMILY, 14),
+            'page_title': ctk.CTkFont(FONT_FAMILY, 24, 'bold'),
+            'page_subtitle': ctk.CTkFont(FONT_FAMILY, 13),
+            'card_title': ctk.CTkFont(FONT_FAMILY, 14, 'bold'),
+            'stat': ctk.CTkFont(FONT_FAMILY, 26, 'bold'),
+            'button': ctk.CTkFont(FONT_FAMILY, 14, 'bold'),
+            'text': ctk.CTkFont(FONT_FAMILY, 13),
+            'small': ctk.CTkFont(FONT_FAMILY, 12),
+        }
         self.setup_main_window()
-        self.create_tabs()
-        
+        self.create_layout()
+
+    # ------------------------------------------------------------ מבנה כללי
+
     def setup_main_window(self):
         """הגדרת החלון הראשי"""
         self.root.title("עדכון דלק, ביטוח חובה ומדדים")
-        self.root.geometry("800x600")
-        self.root.configure(bg='#f0f0f0')
-        
-        # מרכז החלון במסך
-        self.root.update_idletasks()
-        width = self.root.winfo_width()
-        height = self.root.winfo_height()
+        width, height = 1040, 700
         x = (self.root.winfo_screenwidth() // 2) - (width // 2)
         y = (self.root.winfo_screenheight() // 2) - (height // 2)
         self.root.geometry(f'{width}x{height}+{x}+{y}')
-        
-        # צבעים ופונטים
-        self.colors = {
-            'primary': '#FFB900',
-            'primary_hover': '#E6A500',
-            'background': '#f0f0f0',
-            'surface': '#ffffff',
-            'text': '#323130',
-            'text_secondary': '#605e5c'
-        }
-        
-        self.fonts = {
-            'title': ('Segoe UI', 20, 'bold'),
-            'subtitle': ('Segoe UI', 12),
-            'button': ('Segoe UI', 10),
-            'text': ('Segoe UI', 9)
-        }
-        
-        self.create_header()
-        
-    def create_header(self):
-        """יצירת כותרת העליונה"""
-        header_frame = tk.Frame(self.root, bg=self.colors['primary'], height=120)
-        header_frame.pack(fill='x', padx=0, pady=0)
-        header_frame.pack_propagate(False)
-        
-        # כותרת ראשית
-        title_frame = tk.Frame(header_frame, bg=self.colors['primary'])
-        title_frame.pack(side='right', fill='both', expand=True, pady=20)
-        
-        title_label = tk.Label(
-            title_frame,
-            text="עדכון דלק, ביטוח חובה ומדדים",
-            font=self.fonts['title'],
-            bg=self.colors['primary'],
-            fg='black'
-        )
-        title_label.pack(anchor='e')
-        
-        subtitle_label = tk.Label(
-            title_frame,
-            text="מערכת משולבת לעדכון מחירים",
-            font=self.fonts['subtitle'],
-            bg=self.colors['primary'],
-            fg='#2d2d2d'
-        )
-        subtitle_label.pack(anchor='e')
-        
-        # אייקון
-        icon_label = tk.Label(
-            header_frame, 
-            text="🚗⛽", 
-            font=('Segoe UI Emoji', 28),
-            bg=self.colors['primary'],
-            fg='black'
-        )
-        icon_label.pack(side='right', padx=20, pady=20)
-        
-    def create_tabs(self):
-        """יצירת מערכת הטאבים"""
-        # מסגרת לטאבים
-        tab_frame = tk.Frame(self.root, bg=self.colors['background'])
-        tab_frame.pack(fill='both', expand=True, padx=10, pady=10)
-        
-        # יצירת notebook לטאבים
-        self.notebook = ttk.Notebook(tab_frame)
-        self.notebook.pack(fill='both', expand=True)
-        
-        # הגדרת סגנון לטאבים
+        self.root.minsize(900, 620)
+
         style = ttk.Style()
-        style.configure('TNotebook.Tab', font=('Segoe UI', 11))
-        
-        # טאב ראשון - דלק
-        self.create_fuel_tab()
-        
-        # טאב שני - ביטוח חובה
-        self.create_insurance_tab()
-        
-        # טאב שלישי - מדדים
-        self.create_madadim_tab()
-        
-    def create_fuel_tab(self):
-        """יצירת טאב הדלק"""
-        fuel_frame = ttk.Frame(self.notebook)
-        self.notebook.add(fuel_frame, text="מחירי דלק")
-        
-        # יצירת instance של תוכנת הדלק בתוך הטאב
-        self.fuel_app_frame = tk.Frame(fuel_frame, bg='#f0f0f0')
-        self.fuel_app_frame.pack(fill='both', expand=True)
-        
-        # הודעה שהטאב יטען
-        loading_label = tk.Label(
-            self.fuel_app_frame,
-            text="לחץ על 'טען תוכנת דלק' להפעיל את תוכנת שליפת המחירים",
-            font=self.fonts['text'],
-            bg='#f0f0f0',
-            fg=self.colors['text']
+        style.theme_use('clam')
+        style.configure(
+            "Modern.Treeview",
+            font=(FONT_FAMILY, 11),
+            rowheight=34,
+            background=COLORS['surface'],
+            fieldbackground=COLORS['surface'],
+            foreground=COLORS['text'],
+            borderwidth=0,
         )
-        loading_label.pack(pady=50)
-        
-        # כפתור להפעלת תוכנת הדלק
-        load_fuel_button = tk.Button(
-            self.fuel_app_frame,
-            text="טען תוכנת דלק",
-            font=self.fonts['button'],
-            bg=self.colors['primary'],
-            fg='black',
+        style.configure(
+            "Modern.Treeview.Heading",
+            font=(FONT_FAMILY, 11, 'bold'),
+            background=COLORS['background'],
+            foreground=COLORS['text_secondary'],
             relief='flat',
-            bd=0,
-            padx=30,
-            pady=10,
-            cursor='hand2',
-            command=self.load_fuel_app
+            borderwidth=0,
+            padding=8,
         )
-        load_fuel_button.pack(pady=10)
-        
-        # הוספת אפקט hover
-        load_fuel_button.bind('<Enter>', lambda e: load_fuel_button.config(bg=self.colors['primary_hover']))
-        load_fuel_button.bind('<Leave>', lambda e: load_fuel_button.config(bg=self.colors['primary']))
-        
-    def load_fuel_app(self):
-        """טעינת תוכנת הדלק בתוך הטאב"""
-        # ניקוי הפריים
-        for widget in self.fuel_app_frame.winfo_children():
-            widget.destroy()
-            
-        # יצירה ישירה של ממשק הדלק בתוך הפריים
-        self.create_embedded_fuel_interface()
-        
-    def create_embedded_fuel_interface(self):
-        """יצירת ממשק הדלק המוטמע בטאב"""
-        import threading
-        from datetime import datetime
-        
-        # יצירת instance של תוכנת הדלק
-        fuel_scraper = ModernFuelScraper()
-        fuel_scraper.root.destroy()  # סוגר את החלון המקורי
-        
-        # יצירת הממשק בתוך הפריים
-        # כותרת
-        header_frame = tk.Frame(self.fuel_app_frame, bg=self.colors['primary'], height=80)
-        header_frame.pack(fill='x', padx=0, pady=0)
-        header_frame.pack_propagate(False)
-        
-        title_frame = tk.Frame(header_frame, bg=self.colors['primary'])
-        title_frame.pack(side='right', fill='both', expand=True, pady=15)
-        
-        title_label = tk.Label(
-            title_frame,
-            text="שליפת מחירי דלק",
-            font=('Segoe UI', 16, 'bold'),
-            bg=self.colors['primary'],
-            fg='black'
+        style.map("Modern.Treeview",
+                  background=[('selected', COLORS['primary_soft'])],
+                  foreground=[('selected', COLORS['text'])])
+        style.map("Modern.Treeview.Heading", background=[('active', COLORS['background'])])
+        style.layout("Modern.Treeview", [('Treeview.treearea', {'sticky': 'nswe'})])
+
+    def create_layout(self):
+        """תפריט צד בימין ואזור תוכן משמאל"""
+        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(0, weight=1)
+
+        self.content = ctk.CTkFrame(self.root, fg_color=COLORS['background'], corner_radius=0)
+        self.content.grid(row=0, column=0, sticky='nsew')
+        self.content.grid_columnconfigure(0, weight=1)
+        self.content.grid_rowconfigure(0, weight=1)
+
+        self.create_sidebar()
+
+        self.pages = {}
+        self.pages['fuel'] = self.create_fuel_page()
+        self.pages['insurance'] = self.create_insurance_page()
+        self.pages['madadim'] = self.create_madadim_page()
+        self.show_page('fuel')
+
+    def create_sidebar(self):
+        sidebar = ctk.CTkFrame(self.root, width=240, fg_color=COLORS['sidebar'], corner_radius=0)
+        sidebar.grid(row=0, column=1, sticky='nsew')
+        sidebar.grid_propagate(False)
+        sidebar.pack_propagate(False)
+
+        brand = ctk.CTkFrame(sidebar, fg_color='transparent')
+        brand.pack(fill='x', padx=20, pady=(28, 30))
+        RLabel(
+            brand, text="עדכון נתונים", font=self.fonts['app_title'],
+            text_color='white', anchor='e'
+        ).pack(fill='x')
+        RLabel(
+            brand, text="דלק · ביטוח חובה · מדדים", font=self.fonts['app_subtitle'],
+            text_color=COLORS['sidebar_muted'], anchor='e'
+        ).pack(fill='x')
+
+        self.nav_buttons = {}
+        for key, label, icon in (
+            ('fuel', "מחירי דלק", "⛽"),
+            ('insurance', "ביטוח חובה לרכב", "🚗"),
+            ('madadim', "מדדים", "📈"),
+        ):
+            button = RButton(
+                sidebar,
+                text=f"{icon}   {label}",
+                font=self.fonts['nav'],
+                anchor='e',
+                height=44,
+                corner_radius=10,
+                fg_color='transparent',
+                hover_color=COLORS['sidebar_hover'],
+                text_color=COLORS['sidebar_text'],
+                command=lambda k=key: self.show_page(k),
+            )
+            button.pack(fill='x', padx=14, pady=3)
+            self.nav_buttons[key] = button
+
+        RLabel(
+            sidebar, text=datetime.now().strftime("%d/%m/%Y"), font=self.fonts['small'],
+            text_color=COLORS['sidebar_muted'], anchor='e'
+        ).pack(side='bottom', fill='x', padx=20, pady=18)
+
+    def show_page(self, key):
+        for name, page in self.pages.items():
+            if name == key:
+                page.grid(row=0, column=0, sticky='nsew')
+            else:
+                page.grid_forget()
+        for name, button in self.nav_buttons.items():
+            selected = name == key
+            button.configure(
+                fg_color=COLORS['primary'] if selected else 'transparent',
+                hover_color=COLORS['primary_hover'] if selected else COLORS['sidebar_hover'],
+                text_color='white' if selected else COLORS['sidebar_text'],
+            )
+
+    # ------------------------------------------------------------ רכיבים משותפים
+
+    def make_page(self, title, subtitle):
+        page = ctk.CTkFrame(self.content, fg_color=COLORS['background'], corner_radius=0)
+        header = ctk.CTkFrame(page, fg_color='transparent')
+        header.pack(fill='x', padx=36, pady=(30, 18))
+        RLabel(header, text=title, font=self.fonts['page_title'],
+                     text_color=COLORS['text'], anchor='e').pack(fill='x')
+        RLabel(header, text=subtitle, font=self.fonts['page_subtitle'],
+                     text_color=COLORS['text_secondary'], anchor='e').pack(fill='x', pady=(2, 0))
+        return page
+
+    def make_card(self, parent, title=None, **pack):
+        card = ctk.CTkFrame(parent, fg_color=COLORS['surface'], corner_radius=14,
+                            border_width=1, border_color=COLORS['border'])
+        card.pack(fill=pack.pop('fill', 'x'), padx=36, **pack)
+        if title:
+            RLabel(card, text=title, font=self.fonts['card_title'],
+                         text_color=COLORS['text'], anchor='e').pack(fill='x', padx=20, pady=(16, 4))
+        return card
+
+    def make_primary_button(self, parent, text, command=None, width=220):
+        return RButton(
+            parent, text=text, font=self.fonts['button'], height=44, width=width,
+            corner_radius=10, fg_color=COLORS['primary'], hover_color=COLORS['primary_hover'],
+            text_color='white', text_color_disabled='#DBEAFE', command=command,
         )
-        title_label.pack(anchor='e')
-        
-        subtitle_label = tk.Label(
-            title_frame,
-            text="מאתר פז",
-            font=('Segoe UI', 11),
-            bg=self.colors['primary'],
-            fg='#2d2d2d'
+
+    def make_status_bar(self, page):
+        bar = ctk.CTkFrame(page, fg_color='transparent', height=30)
+        bar.pack(fill='x', side='bottom', padx=36, pady=(6, 14))
+        label = RLabel(bar, text="מוכן לעבודה  ●", font=self.fonts['small'],
+                             text_color=COLORS['text_secondary'], anchor='e')
+        label.pack(fill='x')
+        return label
+
+    def make_text_label(self, parent, text, color=None, **kw):
+        return RLabel(
+            parent, text=text, font=kw.pop('font', self.fonts['text']),
+            text_color=color or COLORS['text'], justify='right', anchor='e',
+            wraplength=kw.pop('wraplength', 640), **kw,
         )
-        subtitle_label.pack(anchor='e')
-        
-        # אייקון
-        icon_label = tk.Label(
-            header_frame, 
-            text="⛽", 
-            font=('Segoe UI Emoji', 24),
-            bg=self.colors['primary'],
-            fg='black'
-        )
-        icon_label.pack(side='right', padx=15, pady=15)
-        
-        # תוכן מרכזי
-        main_frame = tk.Frame(self.fuel_app_frame, bg=self.colors['background'])
-        main_frame.pack(fill='both', expand=True, padx=10, pady=10)
-        
-        # כרטיס מידע
-        info_card = tk.Frame(main_frame, bg=self.colors['surface'], relief='flat', bd=0)
-        info_card.pack(fill='x', pady=(0, 10))
-        
+
+    # ------------------------------------------------------------ דלק
+
+    def create_fuel_page(self):
         current_date = datetime.now().strftime("%d/%m/%Y")
-        
-        info_label = tk.Label(
-            info_card,
-            text=f"התוכנה תחלץ מחירים לתאריך ה-{current_date} עבור המוצרים הבאים\n• בנ\"ע 95\n• בנ\"ע סופר 98\n• נפט\n• סולר-תחבורה",
-            font=self.fonts['text'],
-            bg=self.colors['surface'],
-            fg=self.colors['text'],
-            justify='right',
-            padx=10,
-            pady=8
-        )
-        info_label.pack(fill='x')
-        
-        # כפתור התחלה
-        start_button = tk.Button(
-            main_frame,
-            text="התחל שליפת נתונים",
-            font=self.fonts['button'],
-            bg=self.colors['primary'],
-            fg='black',
-            relief='flat',
-            bd=0,
-            padx=30,
-            pady=10,
-            cursor='hand2'
-        )
-        start_button.pack(pady=5)
-        
-        # אפקט hover
-        start_button.bind('<Enter>', lambda e: start_button.config(bg=self.colors['primary_hover']))
-        start_button.bind('<Leave>', lambda e: start_button.config(bg=self.colors['primary']))
-        
-        # אזור תוצאות
-        result_frame = tk.Frame(main_frame, bg=self.colors['surface'])
-        result_frame.pack(fill='both', expand=True, pady=(5, 0))
-        
-        result_title = tk.Label(
-            result_frame,
-            text=":תוצאות",
-            font=('Segoe UI', 11, 'bold'),
-            bg=self.colors['surface'],
-            fg=self.colors['text']
-        )
-        result_title.pack(anchor='e', padx=(10, 0), pady=(10, 5))
-        
-        # טבלת תוצאות
-        table_frame = tk.Frame(result_frame)
-        table_frame.pack(fill='both', expand=True, padx=(10, 0), pady=(0, 10))
-        
+        page = self.make_page("מחירי דלק", f"שליפת מחירים מאתר פז לתאריך {current_date}")
+        status_label = self.make_status_bar(page)
+
+        info_card = self.make_card(page, "מוצרים שיישלפו", pady=(0, 14))
+        chips = ctk.CTkFrame(info_card, fg_color='transparent')
+        chips.pack(fill='x', padx=20, pady=(6, 16))
+        for product in ('בנ"ע 95', 'בנ"ע סופר 98', 'נפט', 'סולר-תחבורה'):
+            RLabel(
+                chips, text=product, font=self.fonts['small'], corner_radius=14,
+                fg_color=COLORS['primary_soft'], text_color=COLORS['primary_hover'],
+                padx=14, height=30,
+            ).pack(side='right', padx=(0, 8))
+
+        actions = ctk.CTkFrame(page, fg_color='transparent')
+        actions.pack(fill='x', padx=36, pady=(0, 14))
+        start_button = self.make_primary_button(actions, "התחל שליפת נתונים")
+        start_button.pack(side='right')
+
+        result_card = self.make_card(page, "תוצאות", fill='both', expand=True)
+        table_frame = ctk.CTkFrame(result_card, fg_color='transparent')
+        table_frame.pack(fill='both', expand=True, padx=20, pady=(6, 18))
+
         columns = ('תאריך', 'מחיר', 'מוצר')
-        result_table = ttk.Treeview(table_frame, columns=columns, show='headings', height=6)
-        
-        style = ttk.Style()
-        style.configure("Treeview", font=self.fonts['text'])
-        style.configure("Treeview.Heading", font=('Segoe UI', 10, 'bold'))
-        
+        result_table = ttk.Treeview(table_frame, columns=columns, show='headings',
+                                    height=6, style="Modern.Treeview")
         result_table.heading('מוצר', text='מוצר', anchor='e')
-        result_table.heading('מחיר', text='(₪) מחיר', anchor='center')
+        result_table.heading('מחיר', text=rtl('מחיר (₪)'), anchor='center')
         result_table.heading('תאריך', text='תאריך', anchor='center')
-        
-        result_table.column('מוצר', width=150, anchor='e')
-        result_table.column('מחיר', width=120, anchor='center')  
-        result_table.column('תאריך', width=120, anchor='center')
-        
-        table_scrollbar = ttk.Scrollbar(table_frame, orient='vertical', command=result_table.yview)
-        result_table.config(yscrollcommand=table_scrollbar.set)
-        
+        result_table.column('מוצר', width=200, anchor='e')
+        result_table.column('מחיר', width=140, anchor='center')
+        result_table.column('תאריך', width=140, anchor='center')
+
+        table_scrollbar = ctk.CTkScrollbar(table_frame, command=result_table.yview,
+                                           button_color=COLORS['border'],
+                                           button_hover_color=COLORS['neutral_hover'])
+        result_table.configure(yscrollcommand=table_scrollbar.set)
         result_table.pack(side='right', fill='both', expand=True)
-        table_scrollbar.pack(side='right', fill='y')
-        
-        # סטטוס בר
-        footer_frame = tk.Frame(self.fuel_app_frame, bg=self.colors['background'], height=25)
-        footer_frame.pack(fill='x', side='bottom')
-        footer_frame.pack_propagate(False)
-        
-        status_label = tk.Label(
-            footer_frame,
-            text="מוכן לעבודה",
-            font=self.fonts['text'],
-            bg=self.colors['background'],
-            fg=self.colors['text_secondary']
-        )
-        status_label.pack(side='right', padx=15, pady=2)
-        
-        # פונקציה לעדכון סטטוס
+        table_scrollbar.pack(side='left', fill='y')
+
+        # עדכון הממשק תמיד דרך ה-main thread
         def update_status(message):
-            status_label.config(text=message)
-            self.root.update()
-        
-        # פונקציה להצגת תוצאות
+            self.root.after(0, lambda m=message: status_label.configure(text=f"{m}  ●"))
+
         def display_results(fuel_data):
-            # ניקוי הטבלה
-            for item in result_table.get_children():
-                result_table.delete(item)
-            
-            # הוספת התוצאות
-            for item in fuel_data:
-                result_table.insert('', 'end', values=(
-                    item['date'],
-                    f"{item['price']:.2f}",
-                    item['fuel_type']
-                ))
-        
-        # פונקציה לשליפת הנתונים
+            def _fill():
+                for item in result_table.get_children():
+                    result_table.delete(item)
+                for item in fuel_data:
+                    result_table.insert('', 'end', values=(
+                        item['date'],
+                        f"{item['price']:.2f}",
+                        rtl(item['fuel_type'])
+                    ))
+            self.root.after(0, _fill)
+
         def start_scraping():
-            start_button.config(state='disabled', text="מעבד...")
-            
+            start_button.configure(state='disabled', text="מעבד...")
+
             def scrape_task():
-                temp_scraper = None
                 try:
                     # יצירת instance חדש של המחלץ
                     temp_scraper = ModernFuelScraper()
                     temp_scraper.root.destroy()
-                    
-                    # הגדרת פונקציות עדכון סטטוס מותאמות
+
+                    # הגדרת פונקציות עדכון סטטוס והצגה לממשק שלנו
                     temp_scraper.update_status = update_status
-                    
-                    # שינוי פונקציית ההצגה להציג בטבלה שלנו במקום של fuel_scraper
-                    original_display = temp_scraper.display_results
                     temp_scraper.display_results = display_results
-                    
-                    # קריאה לפונקציה המקורית שמבצעת את כל השליפה
-                    # זה מריץ את כל הלוגיקה מ-fuel_scraper.py
-                    # ההודעות מוצגות מתוך fuel_scraper
+
+                    # מריץ את כל הלוגיקה מ-fuel_scraper.py
                     temp_scraper.scrape_fuel_prices()
-                    
+
                 except Exception as e:
                     update_status(f"שגיאה: {str(e)}")
                     print(f"שגיאה בשליפת נתונים: {str(e)}")
                     from tkinter import messagebox
                     messagebox.showerror("שגיאה", f"אירעה שגיאה:\n{str(e)}")
-                    
-                finally:
-                    start_button.config(state='normal', text="התחל שליפת נתונים")
-            
-            # הרצה בחוט נפרד
-            threading.Thread(target=scrape_task, daemon=True).start()
-        
-        # חיבור הפונקציה לכפתור
-        start_button.config(command=start_scraping)
-        
-    def create_insurance_tab(self):
-        """יצירת טאב ביטוח חובה"""
-        insurance_frame = ttk.Frame(self.notebook)
-        self.notebook.add(insurance_frame, text="ביטוח חובה לרכב")
-        
-        # יצירת instance של תוכנת הביטוח בתוך הטאב
-        self.insurance_app_frame = tk.Frame(insurance_frame, bg='#f0f0f0')
-        self.insurance_app_frame.pack(fill='both', expand=True)
-        
-        # הודעה שהטאב יטען
-        loading_label = tk.Label(
-            self.insurance_app_frame,
-            text="לחץ על 'טען תוכנת ביטוח רכב' להפעיל את תוכנת שליפת המחירים",
-            font=self.fonts['text'],
-            bg='#f0f0f0',
-            fg=self.colors['text']
-        )
-        loading_label.pack(pady=50)
-        
-        # כפתור להפעלת תוכנת הביטוח
-        load_insurance_button = tk.Button(
-            self.insurance_app_frame,
-            text="טען תוכנת ביטוח רכב",
-            font=self.fonts['button'],
-            bg=self.colors['primary'],
-            fg='black',
-            relief='flat',
-            bd=0,
-            padx=30,
-            pady=10,
-            cursor='hand2',
-            command=self.load_insurance_app
-        )
-        load_insurance_button.pack(pady=10)
-        
-        # הוספת אפקט hover
-        load_insurance_button.bind('<Enter>', lambda e: load_insurance_button.config(bg=self.colors['primary_hover']))
-        load_insurance_button.bind('<Leave>', lambda e: load_insurance_button.config(bg=self.colors['primary']))
-        
-    def load_insurance_app(self):
-        """טעינת תוכנת הביטוח בתוך הטאב"""
-        # ניקוי הפריים
-        for widget in self.insurance_app_frame.winfo_children():
-            widget.destroy()
-            
-        # יצירה ישירה של ממשק הביטוח בתוך הפריים
-        self.create_embedded_insurance_interface()
-        
-    def create_embedded_insurance_interface(self):
-        """יצירת ממשק הביטוח המוטמע בטאב"""
-        import sys
-        import os
-        sys.path.append(os.path.join(os.path.dirname(__file__), 'BituahRechev'))
-        
-        from datetime import datetime
-        import threading
-        
-        # כותרת
-        header_frame = tk.Frame(self.insurance_app_frame, bg=self.colors['primary'], height=80)
-        header_frame.pack(fill='x', padx=0, pady=0)
-        header_frame.pack_propagate(False)
-        
-        title_frame = tk.Frame(header_frame, bg=self.colors['primary'])
-        title_frame.pack(side='right', fill='both', expand=True, pady=15)
-        
-        title_label = tk.Label(
-            title_frame,
-            text="שליפת מחירי ביטוח רכב",
-            font=('Segoe UI', 16, 'bold'),
-            bg=self.colors['primary'],
-            fg='black'
-        )
-        title_label.pack(anchor='e')
-        
-        subtitle_label = tk.Label(
-            title_frame,
-            text="מאתר משרד התחבורה",
-            font=('Segoe UI', 11),
-            bg=self.colors['primary'],
-            fg='#2d2d2d'
-        )
-        subtitle_label.pack(anchor='e')
-        
-        # אייקון
-        icon_label = tk.Label(
-            header_frame, 
-            text="🚗🛡️", 
-            font=('Segoe UI Emoji', 20),
-            bg=self.colors['primary'],
-            fg='black'
-        )
-        icon_label.pack(side='right', padx=15, pady=15)
-        
-        # תוכן מרכזי
-        main_frame = tk.Frame(self.insurance_app_frame, bg=self.colors['background'])
-        main_frame.pack(fill='both', expand=True, padx=10, pady=10)
-        
-        # כרטיס מידע
-        info_card = tk.Frame(main_frame, bg=self.colors['surface'], relief='flat', bd=0)
-        info_card.pack(fill='x', pady=(0, 10))
-        
-        info_text = """התוכנה תחלץ מחירי ביטוח חובה מאתר משרד התחבורה
 
-        🚗 רכב פרטי (24 תרחישים):
-        • כל קבוצות הגיל: 17-20, 21-23, 24-29, 30-39, 40-49, 50+
-        • 4 נפחי מנוע לכל קבוצה: 900,1200,1800,2200
-        
-        🚛 רכב מסחרי (10 תרחישים):
-        • כל קבוצות הגיל: 17-20, 21-23, 24-39, 40-49, 50+
-        • 2 משקלים לכל קבוצה: עד 4000 ק"ג, מעל 4000 ק"ג
-        
-        🚀 שליפה מלאה (37 תרחישים):
-        • כל התרחישים בבקשות API
-        • דפדפן נפתח פעם אחת לאימות, ואז פרטי + מסחרי + מיוחד
-        
-        📊 מקור הנתונים: חברת הראל ביטוח"""
-        
-        info_label = tk.Label(
-            info_card,
-            text=info_text,
-            font=self.fonts['text'],
-            bg=self.colors['surface'],
-            fg=self.colors['text'],
-            justify='right',
-            padx=10,
-            pady=8
+                finally:
+                    self.root.after(0, lambda: start_button.configure(
+                        state='normal', text="התחל שליפת נתונים"))
+
+            threading.Thread(target=scrape_task, daemon=True).start()
+
+        start_button.configure(command=start_scraping)
+        return page
+
+    # ------------------------------------------------------------ ביטוח חובה
+
+    def create_insurance_page(self):
+        sys.path.append(os.path.join(os.path.dirname(__file__), 'BituahRechev'))
+
+        page = self.make_page("ביטוח חובה לרכב",
+                              "שליפת מחירים מאתר משרד התחבורה · מקור הנתונים: הראל ביטוח")
+        status_label = self.make_status_bar(page)
+
+        stats = ctk.CTkFrame(page, fg_color='transparent')
+        stats.pack(fill='x', padx=36, pady=(0, 14))
+        for i in range(4):
+            stats.grid_columnconfigure(i, weight=1, uniform='stats')
+        stat_items = (
+            ("24", "רכב פרטי", "6 קבוצות גיל × 4 נפחי מנוע"),
+            ("10", "רכב מסחרי", "5 קבוצות גיל × 2 משקלים"),
+            ("3", "רכב מיוחד", "תרחישים נוספים"),
+            ("37", "סך הכול", "דפדפן נפתח פעם אחת"),
         )
-        info_label.pack(fill='x')
-        
-        # מסגרת כפתורים
-        button_frame = tk.Frame(main_frame, bg=self.colors['background'])
-        button_frame.pack(pady=15)
-        
-        # כפתור שליפה מלאה בלבד
-        combined_button = tk.Button(
-            button_frame,
-            text="🚀 שליפה מלאה - כל התרחישים (37 תרחישים)",
-            font=('Segoe UI', 14, 'bold'),
-            bg='#9C27B0',  # סגול
-            fg='white',
-            relief='flat',
-            bd=0,
-            padx=40,
-            pady=15,
-            cursor='hand2'
+        # מימין לשמאל: הפריט הראשון בעמודה הימנית
+        for col, (number, title, detail) in zip(range(3, -1, -1), stat_items):
+            highlight = title == "סך הכול"
+            card = ctk.CTkFrame(
+                stats, corner_radius=14, border_width=1,
+                fg_color=COLORS['primary'] if highlight else COLORS['surface'],
+                border_color=COLORS['primary'] if highlight else COLORS['border'],
+            )
+            card.grid(row=0, column=col, sticky='nsew', padx=(8 if col else 0, 0))
+            fg = 'white' if highlight else COLORS['text']
+            muted = '#DBEAFE' if highlight else COLORS['text_secondary']
+            RLabel(card, text=number, font=self.fonts['stat'], text_color=fg,
+                         anchor='e').pack(fill='x', padx=18, pady=(14, 0))
+            RLabel(card, text=title, font=self.fonts['card_title'], text_color=fg,
+                         anchor='e').pack(fill='x', padx=18)
+            RLabel(card, text=detail, font=self.fonts['small'], text_color=muted,
+                         anchor='e', justify='right', wraplength=150).pack(fill='x', padx=18, pady=(2, 14))
+
+        actions = ctk.CTkFrame(page, fg_color='transparent')
+        actions.pack(fill='x', padx=36, pady=(0, 14))
+        button_text = "שליפה מלאה – כל 37 התרחישים"
+        combined_button = self.make_primary_button(actions, button_text, width=280)
+        combined_button.pack(side='right')
+
+        result_card = self.make_card(page, "יומן שליפה", fill='both', expand=True)
+        result_text = ctk.CTkTextbox(
+            result_card, font=self.fonts['small'], wrap='word', corner_radius=10,
+            fg_color=COLORS['background'], border_width=0, text_color=COLORS['text'],
         )
-        combined_button.pack(pady=20)
-        
-        # אפקטי hover
-        combined_button.bind('<Enter>', lambda e: combined_button.config(bg='#7B1FA2'))
-        combined_button.bind('<Leave>', lambda e: combined_button.config(bg='#9C27B0'))
-        
-        # אזור תוצאות
-        result_frame = tk.Frame(main_frame, bg=self.colors['surface'])
-        result_frame.pack(fill='both', expand=True, pady=(5, 0))
-        
-        result_title = tk.Label(
-            result_frame,
-            text=":תוצאות",
-            font=('Segoe UI', 11, 'bold'),
-            bg=self.colors['surface'],
-            fg=self.colors['text']
-        )
-        result_title.pack(anchor='e', padx=(10, 0), pady=(10, 5))
-        
-        # אזור טקסט לתוצאות
-        text_frame = tk.Frame(result_frame)
-        text_frame.pack(fill='both', expand=True, padx=(10, 0), pady=(0, 10))
-        
-        result_text = tk.Text(text_frame, height=8, font=self.fonts['text'], wrap=tk.WORD)
-        scrollbar = ttk.Scrollbar(text_frame, orient='vertical', command=result_text.yview)
-        result_text.config(yscrollcommand=scrollbar.set)
-        
-        result_text.pack(side='right', fill='both', expand=True)
-        scrollbar.pack(side='right', fill='y')
-        
-        # סטטוס בר
-        footer_frame = tk.Frame(self.insurance_app_frame, bg=self.colors['background'], height=25)
-        footer_frame.pack(fill='x', side='bottom')
-        footer_frame.pack_propagate(False)
-        
-        status_label = tk.Label(
-            footer_frame,
-            text="מוכן לעבודה",
-            font=self.fonts['text'],
-            bg=self.colors['background'],
-            fg=self.colors['text_secondary']
-        )
-        status_label.pack(side='right', padx=15, pady=2)
-        
-        # פונקציה לעדכון סטטוס (thread-safe – חייב main thread ב-Tkinter)
+        result_text.pack(fill='both', expand=True, padx=20, pady=(6, 18))
+        result_text.tag_config('rtl', justify='right')
+
+        # עדכון סטטוס (thread-safe – חייב main thread ב-Tkinter)
         def update_status(message):
-            self.root.after(0, lambda m=message: status_label.config(text=m))
-        
-        # פונקציה להצגת תוצאות (thread-safe)
+            self.root.after(0, lambda m=message: status_label.configure(text=f"{m}  ●"))
+
+        # הצגת תוצאות (thread-safe)
         def display_results(message):
             def _append(m=message):
-                result_text.insert(tk.END, m + "\n")
-                result_text.see(tk.END)
+                result_text.insert('end', rtl(m) + "\n", 'rtl')
+                result_text.see('end')
             self.root.after(0, _append)
-        
 
-
-        # פונקציה לשליפה משולבת עם יצירת MDB
+        # שליפה משולבת עם יצירת MDB
         def start_combined_scraping():
-            combined_button.config(state='disabled', text="מעבד כל התרחישים...")
-            button_text = "🚀 שליפה מלאה - כל התרחישים (37 תרחישים)"
-            
+            combined_button.configure(state='disabled', text="מעבד כל התרחישים...")
+
             def scrape_task():
                 scraper = None
                 results = {}
                 try:
-                    import sys
-                    import os
-                    sys.path.append(os.path.join(os.path.dirname(__file__), 'BituahRechev'))
                     from BituahRechev.insurance_scraper import InsuranceScraper
-                    
+
                     scraper = InsuranceScraper()
                     results = scraper.scrape_all_insurance_data(
                         update_callback=update_status,
@@ -593,7 +427,7 @@ class MainApplication:
 
                     def finish_ui():
                         from tkinter import messagebox
-                        combined_button.config(state='normal', text=button_text)
+                        combined_button.configure(state='normal', text=button_text)
                         if results.get('error'):
                             messagebox.showerror("שגיאה", f"שגיאה: {results['error']}")
                         elif results.get('insufficient_data'):
@@ -626,85 +460,52 @@ class MainApplication:
                             messagebox.showerror("שגיאה", "לא ניתן להתחבר לאתר הביטוח או לא נמצאו נתונים")
 
                     self.root.after(0, finish_ui)
-            
+
             threading.Thread(target=scrape_task, daemon=True).start()
 
-        # חיבור הפונקציה לכפתור
-        combined_button.config(command=start_combined_scraping)
-        
-    def create_madadim_tab(self):
-        """יצירת טאב המדדים"""
-        madadim_frame = ttk.Frame(self.notebook)
-        self.notebook.add(madadim_frame, text="מדדים")
-        
-        # יצירת instance של תוכנת המדדים בתוך הטאב
-        self.madadim_app_frame = tk.Frame(madadim_frame, bg='#f0f0f0')
-        self.madadim_app_frame.pack(fill='both', expand=True)
-        
-        # כותרת
-        title_label = tk.Label(
-            self.madadim_app_frame,
-            text="שליפת מדדים מאתר: הלשכה המרכזית לסטטיסטיקה",
-            font=self.fonts['title'],
-            bg='#f0f0f0',
-            fg=self.colors['text']
+        combined_button.configure(command=start_combined_scraping)
+        return page
+
+    # ------------------------------------------------------------ מדדים
+
+    def create_madadim_page(self):
+        page = self.make_page(
+            "מדדים",
+            "12 מדדים: 11 מהלשכה המרכזית לסטטיסטיקה, ומדד המחירים לצרכן של ארה\"ב (BLS)"
         )
-        title_label.pack(pady=20)
-        
-        # תיאור
-        desc_label = tk.Label(
-            self.madadim_app_frame,
-            text="המערכת שולפת 12 מדדים, 11 מאתר הלשכה המרכזית לסטטיסטיקה והמדד ה12 מהלשכה המרכזית לסטטיסטיקה של ארצות הברית",
-            font=self.fonts['text'],
-            bg='#f0f0f0',
-            fg=self.colors['text_secondary'],
-            justify='center'
-        )
-        desc_label.pack(pady=10)
-        
-        # מסגרת לכפתורים
-        buttons_frame = tk.Frame(self.madadim_app_frame, bg='#f0f0f0')
-        buttons_frame.pack(pady=30)
-        
-        # כפתור לשליפת כל המדדים
-        self.madadim_fetch_button = tk.Button(
-            buttons_frame,
-            text="שלוף את כל המדדים",
-            font=self.fonts['button'],
-            bg=self.colors['primary'],
-            fg='black',
-            relief='flat',
-            bd=0,
-            padx=30,
-            pady=10,
-            cursor='hand2',
-            command=self.fetch_all_madadim
-        )
-        self.madadim_fetch_button.pack(side='right', padx=10)
+
+        actions = ctk.CTkFrame(page, fg_color='transparent')
+        actions.pack(fill='x', padx=36, pady=(0, 14))
+
+        self.madadim_fetch_button = self.make_primary_button(
+            actions, "שלוף את כל המדדים", command=self.fetch_all_madadim)
+        self.madadim_fetch_button.pack(side='right')
 
         # כפתור ביטול ההמתנה — מוצג רק כשמחכים שהלמ"ס תעלה את כל המדדים
-        self.madadim_cancel_button = tk.Button(
-            buttons_frame,
-            text="הפסק המתנה",
-            font=self.fonts['button'],
-            bg='#e0e0e0',
-            fg='black',
-            relief='flat',
-            bd=0,
-            padx=20,
-            pady=10,
-            cursor='hand2',
-            command=self.cancel_madadim_wait
+        self.madadim_cancel_button = RButton(
+            actions, text="הפסק המתנה", font=self.fonts['button'], height=44, width=150,
+            corner_radius=10, fg_color=COLORS['neutral'], hover_color=COLORS['neutral_hover'],
+            text_color=COLORS['text'], command=self.cancel_madadim_wait,
         )
-        
-        # מסגרת לתוצאות
-        self.results_frame = tk.Frame(self.madadim_app_frame, bg='#f0f0f0')
-        self.results_frame.pack(fill='both', expand=True, padx=20, pady=20)
-        
-        # הוספת אפקטי hover
-        self.madadim_fetch_button.bind('<Enter>', lambda e: self.madadim_fetch_button.config(bg=self.colors['primary_hover']))
-        self.madadim_fetch_button.bind('<Leave>', lambda e: self.madadim_fetch_button.config(bg=self.colors['primary']))
-    
+
+        result_card = self.make_card(page, "תוצאות", fill='both', expand=True, pady=(0, 24))
+        self.results_frame = ctk.CTkScrollableFrame(
+            result_card, fg_color='transparent',
+            scrollbar_button_color=COLORS['border'],
+            scrollbar_button_hover_color=COLORS['neutral_hover'])
+        self.results_frame.pack(fill='both', expand=True, padx=12, pady=(4, 14))
+        self.make_text_label(
+            self.results_frame,
+            "לחצי על \"שלוף את כל המדדים\". אם הלמ\"ס עוד לא העלתה את כל המדדים, "
+            "התוכנה תחכה ותבדוק שוב אוטומטית.",
+            COLORS['text_secondary'],
+        ).pack(fill='x', padx=8, pady=8)
+        return page
+
+    def _madadim_result(self, text, color=None, font=None):
+        self.make_text_label(self.results_frame, text, color,
+                             font=font or self.fonts['text']).pack(fill='x', padx=8, pady=6)
+
     def fetch_all_madadim(self):
         """שליפת כל המדדים (ברקע כדי שלא יקפיא את הממשק)"""
         if getattr(self, '_madadim_running', False):
@@ -713,25 +514,20 @@ class MainApplication:
         for widget in self.results_frame.winfo_children():
             widget.destroy()
 
-        self._madadim_status_label = tk.Label(
-            self.results_frame,
-            text="מתחיל שליפת כל המדדים...",
-            font=self.fonts['text'],
-            bg='#f0f0f0',
-            fg=self.colors['text']
-        )
-        self._madadim_status_label.pack(pady=10)
+        self._madadim_status_label = self.make_text_label(
+            self.results_frame, "מתחיל שליפת כל המדדים...")
+        self._madadim_status_label.pack(fill='x', padx=8, pady=8)
 
         self._madadim_running = True
         self._madadim_cancel = threading.Event()
-        self.madadim_fetch_button.config(state='disabled', text="שולף מדדים...")
+        self.madadim_fetch_button.configure(state='disabled', text="שולף מדדים...")
 
         def scrape_task():
             try:
                 scraper = MadadimScraper()
 
                 def update_status(msg):
-                    self.root.after(0, lambda: self._madadim_status_label.config(text=msg))
+                    self.root.after(0, lambda: self._madadim_status_label.configure(text=msg))
 
                 # בדיקה ב-API בלבד: מחכים עד שהלמ"ס תעלה את כל המדדים, בלי לסגור את התוכנה
                 total = len(scraper.cbs_indicators)
@@ -751,8 +547,8 @@ class MainApplication:
                         "כשכל המדדים יעלו — השליפה תתחיל אוטומטית. אל תסגרי את התוכנה."
                     )
                     self.root.after(0, lambda: (
-                        self.madadim_fetch_button.config(text="ממתין למדדים..."),
-                        self.madadim_cancel_button.pack(side='right', padx=10),
+                        self.madadim_fetch_button.configure(text="ממתין למדדים..."),
+                        self.madadim_cancel_button.pack(side='right', padx=(0, 10)),
                     ))
                     if self._madadim_cancel.wait(MADADIM_RECHECK_SECONDS):
                         update_status("ההמתנה הופסקה. אפשר ללחוץ שוב על הכפתור מתי שתרצי.")
@@ -760,7 +556,7 @@ class MainApplication:
 
                 self.root.after(0, lambda: (
                     self.madadim_cancel_button.pack_forget(),
-                    self.madadim_fetch_button.config(text="שולף מדדים..."),
+                    self.madadim_fetch_button.configure(text="שולף מדדים..."),
                 ))
                 update_status("כל מדדי הלמ\"ס באתר! שולף מדדים מ-API הלמ\"ס, ואחר כך מדד BLS (Chrome)...")
                 cbs_results, bls_value = scraper.scrape_all_cbs_indicators()
@@ -770,74 +566,42 @@ class MainApplication:
                     for widget in self.results_frame.winfo_children():
                         widget.destroy()
                     if saved:
-                        tk.Label(
-                            self.results_frame,
-                            text=f"הושלמה שליפת {len(cbs_results)} מדדים מהלמ\"ס!",
-                            font=self.fonts['text'],
-                            bg='#f0f0f0',
-                            fg='green'
-                        ).pack(pady=10)
+                        self._madadim_result(f"הושלמה שליפת {len(cbs_results)} מדדים מהלמ\"ס!",
+                                             COLORS['success'], self.fonts['card_title'])
                         results_text = "מדדים ששלפנו:\n"
                         for name, value in cbs_results.items():
                             results_text += f"• {name}: {value}\n"
                         if bls_value:
                             results_text += f"• Consumer Price Index (BLS): {bls_value}\n"
-                        tk.Label(
-                            self.results_frame,
-                            text=results_text,
-                            font=self.fonts['text'],
-                            bg='#f0f0f0',
-                            fg=self.colors['text'],
-                            justify='right'
-                        ).pack(pady=10)
+                        self._madadim_result(results_text)
                     elif missing:
                         missing_lines = "\n".join(f"• {name}" for name in missing)
-                        tk.Label(
-                            self.results_frame,
-                            text=(
-                                f"הלמ\"ס עדיין לא סיימה להעלות את כל המדדים.\n"
-                                f"חסרים {len(missing)} מתוך {len(scraper.cbs_indicators)}:\n"
-                                f"{missing_lines}\n\n"
-                                "לא נוצר קובץ. אפשר לנסות שוב מאוחר יותר."
-                            ),
-                            font=self.fonts['text'],
-                            bg='#f0f0f0',
-                            fg='red',
-                            wraplength=600,
-                            justify='right'
-                        ).pack(pady=10)
+                        self._madadim_result(
+                            f"הלמ\"ס עדיין לא סיימה להעלות את כל המדדים.\n"
+                            f"חסרים {len(missing)} מתוך {len(scraper.cbs_indicators)}:\n"
+                            f"{missing_lines}\n\n"
+                            "לא נוצר קובץ. אפשר לנסות שוב מאוחר יותר.",
+                            COLORS['error'],
+                        )
                     else:
-                        tk.Label(
-                            self.results_frame,
-                            text="לא הצלחנו לשלוף מדדים. בדקי חיבור לאינטרנט (ול-Chrome עבור מדד BLS) ונסי שוב.",
-                            font=self.fonts['text'],
-                            bg='#f0f0f0',
-                            fg='red',
-                            wraplength=600,
-                            justify='right'
-                        ).pack(pady=10)
+                        self._madadim_result(
+                            "לא הצלחנו לשלוף מדדים. בדקי חיבור לאינטרנט (ול-Chrome עבור מדד BLS) ונסי שוב.",
+                            COLORS['error'],
+                        )
 
                 self.root.after(0, show_results)
 
             except Exception as e:
-                def show_error():
+                def show_error(err=e):
                     for widget in self.results_frame.winfo_children():
                         widget.destroy()
-                    tk.Label(
-                        self.results_frame,
-                        text=f"שגיאה: {str(e)}",
-                        font=self.fonts['text'],
-                        bg='#f0f0f0',
-                        fg='red',
-                        wraplength=600,
-                        justify='right'
-                    ).pack(pady=10)
+                    self._madadim_result(f"שגיאה: {str(err)}", COLORS['error'])
                 self.root.after(0, show_error)
             finally:
                 def finish():
                     self._madadim_running = False
                     self.madadim_cancel_button.pack_forget()
-                    self.madadim_fetch_button.config(state='normal', text="שלוף את כל המדדים")
+                    self.madadim_fetch_button.configure(state='normal', text="שלוף את כל המדדים")
                 self.root.after(0, finish)
 
         threading.Thread(target=scrape_task, daemon=True).start()
@@ -853,10 +617,12 @@ class MainApplication:
         """הפעלת האפליקציה הראשית"""
         self.root.mainloop()
 
+
 def main():
     """פונקציה ראשית"""
     app = MainApplication()
     app.run()
+
 
 if __name__ == "__main__":
     main()
