@@ -54,7 +54,7 @@ MIGDAL_SELF_SERVICE_COMPONENT_ID = 10
 
 def _fetch_paz_html_http():
     """שליפת מחירון פז ב-HTTP. Selenium headless נחסם ב-Radware CAPTCHA."""
-    print("שולף מחירון פז ב-HTTP...")
+    print("Fetching Paz price list via HTTP...")
     response = requests.get(config.PAZ_URL, timeout=20, headers=PAZ_HEADERS)
     response.raise_for_status()
     return response.text
@@ -314,7 +314,7 @@ class ModernFuelScraper:
             
             return True
         except Exception as e:
-            print(f"שגיאה בהגדרת דפדפן: {str(e)}")
+            print(f"ERROR: browser setup failed: {str(e)}")
             return False
     
     def close_driver(self):
@@ -333,10 +333,10 @@ class ModernFuelScraper:
             driver_was_none = self.driver is None
             if driver_was_none:
                 if not self.setup_driver():
-                    print("שגיאה בהגדרת דפדפן לשליפת שירות עצמי")
+                    print("ERROR: browser setup failed (self-service price)")
                     return None
             
-            print(f"שולף מחיר שירות עצמי לחודש {month}/{year}...")
+            print(f"Fetching self-service price for {month}/{year}...")
             
             # גלישה לאתר delekulator - משתמש בURL מקובץ הקונפיג
             url = config.DELEKULATOR_URL
@@ -352,7 +352,7 @@ class ModernFuelScraper:
             # חיפוש השורה "שירות עצמי: YYYY/MM - X.XX ₪"
             # נחפש את הפורמט הספציפי
             search_pattern = f"שירות עצמי: {year}/{month:02d}"
-            print(f"מחפש את הדפוס: '{search_pattern}'")
+            print(f"Searching for pattern: '{search_pattern}'")
             
             # חיפוש בכל הטקסט
             text_content = soup.get_text()
@@ -361,7 +361,7 @@ class ModernFuelScraper:
             for line in text_content.split('\n'):
                 line = line.strip()
                 if search_pattern in line:
-                    print(f"נמצאה שורה: {line}")
+                    print(f"Found line: {line}")
                     # פרסור: "שירות עצמי: 2025/10 – 7.29 ₪"
                     # נחפש את המספר אחרי המקף
                     import re
@@ -369,14 +369,14 @@ class ModernFuelScraper:
                     match = re.search(r'[-–—]\s*(\d+\.\d+)', line)
                     if match:
                         price = float(match.group(1))
-                        print(f"נמצא מחיר שירות עצמי: {price}")
+                        print(f"OK: self-service price found: {price}")
                         return price
             
-            print(f"לא נמצא מחיר שירות עצמי עבור {month}/{year}")
+            print(f"WARNING: no self-service price found for {month}/{year}")
             return None
             
         except Exception as e:
-            print(f"שגיאה בשליפת מחיר שירות עצמי: {str(e)}")
+            print(f"ERROR: failed to fetch self-service price: {str(e)}")
             return None
         finally:
             # אם יצרנו דפדפן חדש, נסגור אותו
@@ -388,7 +388,7 @@ class ModernFuelScraper:
         שליפת מחיר שירות עצמי מה-API של מגדל — רק למחיר שה-PriceDate שלו תואם בדיוק לתאריך המבוקש.
         מחזיר None אם אין מחיר לתאריך; זורק חריגה אם ה-API לא זמין.
         """
-        print(f"שולף מחיר שירות עצמי מ-API של מגדל לתאריך {effective_date.strftime('%d/%m/%Y')}...")
+        print(f"Fetching self-service price from Migdal API for {effective_date.strftime('%d/%m/%Y')}...")
         response = requests.get(config.MIGDAL_FUEL_API_URL, timeout=20, headers=MIGDAL_API_HEADERS)
         response.raise_for_status()
         target = effective_date.strftime('%Y-%m-%d')
@@ -396,9 +396,9 @@ class ModernFuelScraper:
             if item.get('ComponentTypeId') == MIGDAL_SELF_SERVICE_COMPONENT_ID \
                     and str(item.get('PriceDate', ''))[:10] == target:
                 price = float(item['PriceValue'])
-                print(f"מגדל API: {price} לתאריך {target}")
+                print(f"Migdal API: {price} for {target}")
                 return price
-        print(f"אין מחיר שירות עצמי ב-API של מגדל לתאריך {target}")
+        print(f"WARNING: Migdal API has no self-service price for {target}")
         return None
 
     def get_migdal_self_service_price(self, effective_date):
@@ -406,7 +406,7 @@ class ModernFuelScraper:
         try:
             return self.fetch_migdal_api_self_service_price(effective_date)
         except Exception as e:
-            print(f"API של מגדל נכשל ({e}) — עובר לקריאת העמוד...")
+            print(f"WARNING: Migdal API failed ({e}) - falling back to reading the page...")
             return self.scrape_migdal_self_service_price(effective_date)
 
     def scrape_migdal_self_service_price(self, effective_date):
@@ -416,10 +416,10 @@ class ModernFuelScraper:
             driver_was_none = self.driver is None
             if driver_was_none:
                 if not self.setup_driver():
-                    print("שגיאה בהגדרת דפדפן לשליפת שירות עצמי ממגדל")
+                    print("ERROR: browser setup failed (Migdal self-service price)")
                     return None
 
-            print(f"שולף מחיר שירות עצמי מאתר מגדל לתאריך {effective_date.strftime('%d/%m/%Y')}...")
+            print(f"Fetching self-service price from Migdal website for {effective_date.strftime('%d/%m/%Y')}...")
             self.driver.get(config.MIGDAL_FUEL_URL)
 
             # "מחיר בשירות עצמי 7.35 ₪ החל מ - 1.11.26"
@@ -435,23 +435,23 @@ class ModernFuelScraper:
                 time.sleep(1)
 
             if not match:
-                print("לא נמצא מחיר שירות עצמי באתר מגדל")
+                print("WARNING: no self-service price found on Migdal website")
                 return None
 
             price = float(match.group(1))
             day, month, year = int(match.group(2)), int(match.group(3)), int(match.group(4))
             if year < 100:
                 year += 2000
-            print(f"מגדל: {price} החל מ-{day}/{month}/{year}")
+            print(f"Migdal: {price} effective from {day}/{month}/{year}")
 
             if (day, month, year) != (effective_date.day, effective_date.month, effective_date.year):
-                print("התאריך במגדל לא תואם לתאריך המבוקש — לא משתמשים במחיר")
+                print("WARNING: Migdal date does not match the requested date - price not used")
                 return None
 
             return price
 
         except Exception as e:
-            print(f"שגיאה בשליפת מחיר שירות עצמי ממגדל: {str(e)}")
+            print(f"ERROR: failed to fetch self-service price from Migdal: {str(e)}")
             return None
         finally:
             if driver_was_none and self.driver:
@@ -473,17 +473,17 @@ class ModernFuelScraper:
                 self.update_status("מנתח נתונים...")
                 fuel_data = self.extract_fuel_data(soup)
             except Exception as e:
-                print(f"שליפת HTTP נכשלה: {e}")
+                print(f"WARNING: HTTP fetch failed: {e}")
 
             if not fuel_data:
-                print("HTTP לא החזיר טבלת דלקים — עובר ל-Selenium...")
+                print("WARNING: HTTP returned no fuel table - falling back to Selenium...")
                 self.update_status("מכין דפדפן...")
                 if not self.setup_driver():
                     raise Exception("לא הצלחתי להגדיר דפדפן")
 
                 self.update_status("מתחבר לאתר פז...")
                 self.driver.get(config.PAZ_URL)
-                print("ממתין לטעינת העמוד...")
+                print("Waiting for page to load...")
                 try:
                     WebDriverWait(self.driver, 25).until(
                         EC.presence_of_element_located(
@@ -493,7 +493,7 @@ class ModernFuelScraper:
                 except Exception:
                     page_source = self.driver.page_source
                     if "Radware" in page_source or "captcha" in page_source.lower():
-                        print("זוהה CAPTCHA - ממתין לטעינת הטבלה...")
+                        print("WARNING: CAPTCHA detected - waiting for the table to load...")
                         try:
                             WebDriverWait(self.driver, 20).until(
                                 EC.presence_of_element_located(
@@ -501,16 +501,16 @@ class ModernFuelScraper:
                                 )
                             )
                         except Exception:
-                            print("CAPTCHA לא התפנה — אין טבלת דלקים")
+                            print("ERROR: CAPTCHA did not clear - no fuel table")
                     else:
                         time.sleep(5)
 
                 self.update_status("מנתח נתונים...")
                 fuel_data = self.extract_fuel_data(BeautifulSoup(self.driver.page_source, 'html.parser'))
 
-            print(f"נתונים שנחלצו: {len(fuel_data) if fuel_data else 0}")
+            print(f"Rows extracted: {len(fuel_data) if fuel_data else 0}")
             if fuel_data and len(fuel_data) > 0:
-                print("נמצאו נתונים אמיתיים מהאתר - משתמש בהם")
+                print("OK: real data found on the website - using it")
                 
                 # שליפת מחיר שירות עצמי
                 # delekulator מחזיק מחיר אחד לכל חודש (המחיר מה-1 לחודש).
@@ -520,22 +520,22 @@ class ModernFuelScraper:
                 self_service_price = None
 
                 if effective.day == 1:
-                    print("\nשולף מחיר שירות עצמי מאתר delekulator...")
+                    print("\nFetching self-service price from delekulator...")
                     self_service_price = self.scrape_self_service_price(effective.month, effective.year)
                     self.self_service_source = "delekulator.co.il"
                     if not self_service_price:
-                        print("\nלא נמצא ב-delekulator — שולף מחיר שירות עצמי מאתר מגדל...")
+                        print("\nNot found on delekulator - fetching self-service price from Migdal...")
                 else:
-                    print(f"\nעדכון באמצע החודש ({effective.strftime('%d/%m/%Y')}) — "
-                          f"מדלגים על delekulator ושולפים ממגדל לפי התאריך המדויק...")
+                    print(f"\nMid-month update ({effective.strftime('%d/%m/%Y')}) - "
+                          f"skipping delekulator and fetching from Migdal for the exact date...")
 
                 if not self_service_price:
                     self.self_service_source = "migdal-webpages.energy-apps.org"
                     self_service_price = self.get_migdal_self_service_price(effective)
                 if self_service_price:
-                    print(f"נמצא מחיר שירות עצמי: {self_service_price}")
+                    print(f"OK: self-service price found: {self_service_price}")
                 else:
-                    print("לא נמצא מחיר שירות עצמי")
+                    print("WARNING: no self-service price found")
                 
                 self.save_to_text_file(fuel_data, self_service_price)  # שמירה לקובץ טקסט
                 self.save_to_database(fuel_data, self_service_price)   # שמירה לבסיס נתונים
@@ -545,22 +545,22 @@ class ModernFuelScraper:
                 try:
                     messagebox.showinfo("הצלחה", f"נתונים אמיתיים נשמרו בהצלחה!\nנמצאו {len(fuel_data)} מוצרים\nנשמרו קבצים: טקסט, בסיס נתונים ו-par_dlk.dat")
                 except:
-                    print("הצלחה: נתונים אמיתיים נשמרו בהצלחה!")
+                    print("OK: real data saved successfully")
             else:
-                print("לא נמצאו נתונים אמיתיים ")
+                print("WARNING: no real data found")
                 self.update_status("לא נמצאו נתונים אמיתיים")
                 try:
                     messagebox.showwarning("אזהרה", "לא נמצאו נתונים באתר פז.\nלא נשמרו קבצים.")
                 except:
-                    print("אזהרה: לא נמצאו נתונים באתר")
+                    print("WARNING: no data found on the website")
                 
         except Exception as e:
             self.update_status("אירעה שגיאה")
-            print(f"שגיאה: {str(e)}")
+            print(f"ERROR: {str(e)}")
             try:
                 messagebox.showerror("שגיאה", f"אירעה שגיאה:\n{str(e)}")
             except:
-                print(f"שגיאה: {str(e)}")
+                print(f"ERROR: {str(e)}")
             
         finally:
             self.close_driver()
@@ -580,10 +580,10 @@ class ModernFuelScraper:
             headers = soup.find_all(string=lambda text: text and "דלקים בתחנות" in text)
             
             if not headers:
-                print("לא נמצאה כותרת 'דלקים בתחנות'")
+                print("WARNING: heading 'דלקים בתחנות' not found")
                 return fuel_data
                 
-            print("נמצאה כותרת 'דלקים בתחנות'")
+            print("Found heading 'דלקים בתחנות'")
             
             # חיפוש טבלה אחרי הכותרת
             for header in headers:
@@ -592,7 +592,7 @@ class ModernFuelScraper:
                     # חיפוש טבלה
                     table = parent.find_next('table')
                     if table:
-                        print("נמצאה טבלה")
+                        print("Found table")
                         fuel_data = self.parse_table(table)
                         if fuel_data:
                             break
@@ -602,7 +602,7 @@ class ModernFuelScraper:
                     break
                     
         except Exception as e:
-            print(f"שגיאה בחילוץ נתונים: {str(e)}")
+            print(f"ERROR: data extraction failed: {str(e)}")
             
         return fuel_data
         
@@ -623,7 +623,7 @@ class ModernFuelScraper:
                 cells = row.find_all(['td', 'th'])
                 if len(cells) >= 3:
                     # הדפסת כותרות לדיבוג
-                    print(f"שורה {i}: {[self.clean_text(cell.get_text()) for cell in cells]}")
+                    print(f"Row {i}: {[self.clean_text(cell.get_text()) for cell in cells]}")
                     
                     # בדיקה אם זה שורת כותרות
                     for j, cell in enumerate(cells):
@@ -635,7 +635,7 @@ class ModernFuelScraper:
                             # רק אם זה באמת עמודה "כולל" ולא "לא כולל"
                             if 'לא כולל' not in text and 'לא' not in text:
                                 price_col_index = j
-                                print(f"נמצאה עמודת מחיר כולל מע\"מ באינדקס: {j}, טקסט: '{text}'")
+                                print(f"Found VAT-inclusive price column at index {j}, text: '{text}'")
                         elif 'מוצר' in text or j == 0:
                             fuel_col_index = j
                     
@@ -648,9 +648,9 @@ class ModernFuelScraper:
                 price_col_index = 1     # עמודה 2: מחיר כולל מע"מ  
                 date_col_index = 3      # עמודה 4: תאריך
                 header_row = 0
-                print("משתמש בהנחות ברירת מחדל - עמודת מחיר: 1 (כולל מע\"מ)")
+                print("Using default column layout - price column: 1 (incl. VAT)")
             
-            print(f"עמודות שנמצאו: מוצר={fuel_col_index}, מחיר={price_col_index}, תאריך={date_col_index}")
+            print(f"Columns found: product={fuel_col_index}, price={price_col_index}, date={date_col_index}")
             
             # עיבוד שורות הנתונים
             for i, row in enumerate(rows[header_row + 1:], start=header_row + 1):
@@ -661,7 +661,7 @@ class ModernFuelScraper:
                     price_text = self.clean_text(cells[price_col_index].get_text())
                     date_text = self.clean_text(cells[date_col_index].get_text()) if date_col_index < len(cells) else ""
                     
-                    print(f"שורה {i}: מוצר='{fuel_type}', מחיר='{price_text}', תאריך='{date_text}'")
+                    print(f"Row {i}: product='{fuel_type}', price='{price_text}', date='{date_text}'")
                     
                     # בדיקה אם זה מוצר רצוי
                     if self.is_target_fuel(fuel_type):
@@ -682,14 +682,14 @@ class ModernFuelScraper:
                                 'date': valid_date
                             })
                             
-                            print(f"נוסף: {fuel_type} - {price} - {valid_date}")
+                            print(f"Added: {fuel_type} - {price} - {valid_date}")
                             
                         except ValueError as e:
-                            print(f"שגיאה בפרסור מחיר '{price_text}': {e}")
+                            print(f"ERROR: failed to parse price '{price_text}': {e}")
                             pass
                             
         except Exception as e:
-            print(f"שגיאה כללית בפרסור טבלה: {e}")
+            print(f"ERROR: table parsing failed: {e}")
             
         return fuel_data
         
@@ -720,26 +720,26 @@ class ModernFuelScraper:
         if ('95' in fuel_normalized and 
             ('בנ' in fuel_normalized or 'בנזין' in fuel_normalized) and
             'סופר' not in fuel_normalized):
-            print(f"זוהה דלק: '{fuel_type}' -> בנזין 95")
+            print(f"Fuel matched: '{fuel_type}' -> Benzin 95")
             return True
         
         # בנזין סופר 98
         if ('98' in fuel_normalized or 'סופר' in fuel_normalized) and \
         ('בנ' in fuel_normalized or 'בנזין' in fuel_normalized or 'סופר' in fuel_normalized):
-            print(f"זוהה דלק: '{fuel_type}' -> בנזין סופר 98")
+            print(f"Fuel matched: '{fuel_type}' -> Benzin Super 98")
             return True
         
         # נפט
         if 'נפט' in fuel_normalized:
-            print(f"זוהה דלק: '{fuel_type}' -> נפט")
+            print(f"Fuel matched: '{fuel_type}' -> Kerosene")
             return True
         
         # סולר תחבורה
         if 'סולר' in fuel_normalized and ('תחבורה' in fuel_normalized or fuel_normalized == 'סולר'):
-            print(f"זוהה דלק: '{fuel_type}' -> סולר-תחבורה")
+            print(f"Fuel matched: '{fuel_type}' -> Diesel (transport)")
             return True
         
-        print(f"לא זוהה: '{fuel_type}' (נורמליזציה: '{fuel_normalized}')")
+        print(f"Not matched: '{fuel_type}' (normalized: '{fuel_normalized}')")
         return False
         
     def is_valid_date(self, date_text):
@@ -772,7 +772,7 @@ class ModernFuelScraper:
             # מחיקת קובץ קיים אם יש
             if os.path.exists(full_path):
                 os.remove(full_path)
-                print(f"מחק קובץ טקסט קיים: {full_path}")
+                print(f"Deleted existing text file: {full_path}")
             
             # כתיבת הנתונים לקובץ
             with open(full_path, 'w', encoding='utf-8') as f:
@@ -795,10 +795,10 @@ class ModernFuelScraper:
                 
                 f.write(f"\nקובץ נוצר: {datetime.now().strftime('%d/%m/%Y %H:%M:%S')}\n")
             
-            print(f"קובץ טקסט נשמר: {full_path}")
+            print(f"OK: text file saved: {full_path}")
             
         except Exception as e:
-            print(f"שגיאה בשמירת קובץ טקסט: {str(e)}")
+            print(f"ERROR: failed to save text file: {str(e)}")
     
     def save_to_database(self, fuel_data, self_service_price=None):
         """יצירת בסיס נתונים SQLite ושמירת נתונים"""
@@ -817,7 +817,7 @@ class ModernFuelScraper:
             # מחיקת קובץ MDB קיים אם יש
             if os.path.exists(db_file):
                 os.remove(db_file)
-                print(f"מחק קובץ MDB קיים: {db_file}")
+                print(f"Deleted existing MDB file: {db_file}")
             
             # יצירת התיקייה אם היא לא קיימת
             if not os.path.exists(base_path):
@@ -841,31 +841,31 @@ class ModernFuelScraper:
                 fuel_type = item['fuel_type']
                 price = float(item['price'])
                 
-                print(f"מיפוי דלק: '{fuel_type}' -> מחיר: {price}")
+                print(f"Mapping fuel: '{fuel_type}' -> price: {price}")
                 
                 # מיפוי מדויק לפי שמות הדלקים מהאתר
                 fuel_type_clean = fuel_type.strip()
                 
-                print(f"בודק מיפוי עבור: '{fuel_type_clean}'")
+                print(f"Checking mapping for: '{fuel_type_clean}'")
                 
                 if 'בנע סופר 98' in fuel_type_clean or 'בנ"ע סופר 98' in fuel_type_clean:
                     data_mapping['Benzin98'] = price
-                    print(f"הוכנס ל-Benzin98: {price}")
+                    print(f"Set Benzin98: {price}")
                 elif 'בנע 95' in fuel_type_clean or 'בנ"ע 95' in fuel_type_clean:
                     data_mapping['Benzin95'] = price
-                    print(f"הוכנס ל-Benzin95: {price}")
+                    print(f"Set Benzin95: {price}")
                 elif 'סולר-תחבורה' in fuel_type_clean or 'סולר תחבורה' in fuel_type_clean:
                     data_mapping['Soler'] = price
-                    print(f"הוכנס ל-Soler: {price}")
+                    print(f"Set Soler: {price}")
                 elif 'נפט' in fuel_type_clean:
                     data_mapping['Neft'] = price
-                    print(f"הוכנס ל-Neft: {price}")
+                    print(f"Set Neft: {price}")
                 else:
-                    print(f"לא נמצא מיפוי עבור: '{fuel_type_clean}'")
+                    print(f"WARNING: no mapping for: '{fuel_type_clean}'")
             
             # הדפסת סיכום המיפוי
-            print("\n=== סיכום נתונים לשמירה ===")
-            print(f"תאריך: {data_mapping['EffectiveDate']}")
+            print("\n=== Data to save ===")
+            print(f"Date: {data_mapping['EffectiveDate']}")
             print(f"Benzin91: {data_mapping['Benzin91']}")
             print(f"Benzin95: {data_mapping['Benzin95']}")
             print(f"Benzin96: {data_mapping['Benzin96']}")
@@ -881,30 +881,30 @@ class ModernFuelScraper:
                 try:
                     # נתיב ה-template
                     template_path = os.path.join(base_path, "kne.mdb")
-                    print(f"📋 מחפש template: {template_path}")
+                    print(f"Looking for template: {template_path}")
                     
                     if os.path.exists(template_path):
-                        print("🚀 מנסה ליצור MDB מ-template...")
+                        print("Trying to create MDB from template...")
                         self.create_mdb_from_template(data_mapping, db_file, template_path)
-                        print(f"✅ נוצר קובץ MDB מ-template: {db_file}")
+                        print(f"OK: MDB file created from template: {db_file}")
                     else:
-                        print(f"⚠️ Template לא נמצא: {template_path}")
-                        print("🔄 יוצר MDB בשיטה הישנה (ללא template)...")
+                        print(f"WARNING: template not found: {template_path}")
+                        print("Creating MDB the legacy way (no template)...")
                         self.create_real_access_db(data_mapping, db_file)
-                        print(f"✅ נוצר קובץ Access 2000 אמיתי: {db_file}")
+                        print(f"OK: Access 2000 file created: {db_file}")
                 except Exception as e:
-                    print(f"❌ לא הצלחתי ליצור MDB: {str(e)}")
+                    print(f"ERROR: failed to create MDB: {str(e)}")
                     import traceback
                     traceback.print_exc()
                     return
             else:
-                print("⚠️ win32com לא זמין - לא ניתן ליצור Access 2000")
+                print("WARNING: win32com not available - cannot create Access 2000 file")
                 return
             
-            print(f"נתונים נשמרו בבסיס נתונים Access 2000: {db_file}")
+            print(f"OK: data saved to Access 2000 database: {db_file}")
             
         except Exception as e:
-            print(f"שגיאה בשמירת בסיס נתונים: {str(e)}")
+            print(f"ERROR: failed to save database: {str(e)}")
     
 
     
@@ -916,19 +916,19 @@ class ModernFuelScraper:
             
             # בדיקה שה-template קיים
             if not os.path.exists(template_path):
-                print(f"❌ קובץ template לא נמצא: {template_path}")
+                print(f"ERROR: template file not found: {template_path}")
                 return None
             
-            print(f"📋 משתמש ב-template: {template_path}")
+            print(f"Using template: {template_path}")
             
             # מחיקת קובץ יעד קיים
             if os.path.exists(db_file):
                 os.remove(db_file)
-                print("🗑️ מחק קובץ MDB קיים")
+                print("Deleted existing MDB file")
             
             # העתקת ה-template
             shutil.copy2(template_path, db_file)
-            print(f"✅ העתיק template ל-{db_file}")
+            print(f"OK: copied template to {db_file}")
             
             # אתחול COM
             pythoncom.CoInitialize()
@@ -937,10 +937,10 @@ class ModernFuelScraper:
                 # פתיחת הקובץ המועתק
                 access_app = win32com.client.Dispatch("Access.Application")
                 access_app.OpenCurrentDatabase(db_file)
-                print("✅ פתח קובץ MDB מועתק")
+                print("OK: opened copied MDB file")
                 
                 # הכנסת נתונים באמצעות Recordset (יותר בטוח מ-RunSQL)
-                print("\n🔄 מכניס נתונים לטבלה...")
+                print("\nInserting data into table...")
                 db = access_app.CurrentDb()
                 recordset = db.OpenRecordset("tblMehirDelek_edit")
                 
@@ -956,32 +956,32 @@ class ModernFuelScraper:
                 recordset.Fields("SAtzmi96").Value = data_mapping['SAtzmi96']
                 recordset.Update()
                 
-                print(f"✅ הכניס נתונים:")
-                print(f"   תאריך: {data_mapping['EffectiveDate']}")
-                print(f"   בנזין 95: {data_mapping['Benzin95']}")
-                print(f"   בנזין 98: {data_mapping['Benzin98']}")
-                print(f"   סולר: {data_mapping['Soler']}")
-                print(f"   נפט: {data_mapping['Neft']}")
-                print(f"   עצמאי 95: {data_mapping['SAtzmi95']}")
+                print(f"OK: data inserted:")
+                print(f"   Date: {data_mapping['EffectiveDate']}")
+                print(f"   Benzin 95: {data_mapping['Benzin95']}")
+                print(f"   Benzin 98: {data_mapping['Benzin98']}")
+                print(f"   Diesel: {data_mapping['Soler']}")
+                print(f"   Kerosene: {data_mapping['Neft']}")
+                print(f"   Self-service 95: {data_mapping['SAtzmi95']}")
                 
                 # בדיקה כמה שורות יש
                 recordset.MoveLast()
                 count = recordset.RecordCount
                 recordset.Close()
-                print(f"📊 מספר שורות בטבלה: {count}")
+                print(f"Rows in table: {count}")
                 
                 # סגירת הקובץ (שומר אוטומטית)
                 access_app.CloseCurrentDatabase()
                 access_app.Quit()
-                print("✅ סגר את Access")
+                print("OK: closed Access")
                 
-                print(f"✅ קובץ MDB נוצר בהצלחה: {db_file}")
+                print(f"OK: MDB file created: {db_file}")
                 
             finally:
                 pythoncom.CoUninitialize()
                 
         except Exception as e:
-            print(f"❌ שגיאה ביצירת MDB מ-template: {e}")
+            print(f"ERROR: failed to create MDB from template: {e}")
             import traceback
             traceback.print_exc()
             raise
@@ -1065,38 +1065,38 @@ class ModernFuelScraper:
     def update_par_dlk_file(self, fuel_data, self_service_price=None):
         """עדכון קובץ par_dlk.dat עם נתוני דלק חדשים"""
         print("\n" + "="*60)
-        print("🔄 מתחיל עדכון par_dlk.dat")
+        print("Starting par_dlk.dat update")
         print("="*60)
         try:
             # נתיב קריאה - מהשרת
             par_dlk_source_path = config.DELEK_PARAM_SOURCE_FILE
-            print(f" נתיב מקור (קריאה): {par_dlk_source_path}")
+            print(f"Source path (read): {par_dlk_source_path}")
             
             # נתיב כתיבה - לתיקייה המקומית
             par_dlk_output_path = os.path.join(config.DELEK_OUTPUT_PATH, "par_dlk.dat")
-            print(f" נתיב יעד (כתיבה): {par_dlk_output_path}")
+            print(f"Output path (write): {par_dlk_output_path}")
             
             if not os.path.exists(par_dlk_source_path):
-                print(f"❌ שגיאה: קובץ par_dlk.dat לא נמצא ב-{par_dlk_source_path}")
-                print(f" וודא שהקובץ קיים בשרת")
+                print(f"ERROR: par_dlk.dat not found at {par_dlk_source_path}")
+                print(f"Make sure the file exists on the server")
                 return
             
-            print("✅ קובץ par_dlk.dat נמצא במקור")
+            print("OK: par_dlk.dat found at source")
             
             # קריאת הקובץ מהמקור
-            print("📖 קורא את הקובץ מהשרת...")
+            print("Reading file from server...")
             with open(par_dlk_source_path, 'r', encoding='cp862') as f:
                 lines = f.readlines()
             
             if not lines:
-                print("❌ קובץ par_dlk.dat ריק")
+                print("ERROR: par_dlk.dat is empty")
                 return
             
-            print(f"✅ נמצאו {len(lines)} שורות בקובץ")
+            print(f"OK: {len(lines)} lines in file")
             
             # השורה האחרונה
             last_line = lines[-1].rstrip('\n\r')
-            print(f"📄 שורה אחרונה בקובץ: {last_line[:50]}...")
+            print(f"Last line in file: {last_line[:50]}...")
             
             effective = _effective_date_from_fuel_data(fuel_data)
             new_date = effective.strftime('%y/%m/%d')  # yy/mm/dd לפי «תקף מ»
@@ -1124,13 +1124,13 @@ class ModernFuelScraper:
             if atzmai:
                 atzmai = round(atzmai * 100)  # המרה לאגורות עם עיגול נכון
             
-            print(f"\n נתוני המחירים לעדכון:")
-            print(f"    תאריך: {new_date}")
-            print(f"    בנזין 98: {benzin98}")
-            print(f"    בנזין 95: {benzin95}")
-            print(f"    סולר: {soler}")
-            print(f"     נפט: {neft}")
-            print(f"    עצמאי: {atzmai}")
+            print(f"\nPrices to update:")
+            print(f"    Date: {new_date}")
+            print(f"    Benzin 98: {benzin98}")
+            print(f"    Benzin 95: {benzin95}")
+            print(f"    Diesel: {soler}")
+            print(f"    Kerosene: {neft}")
+            print(f"    Self-service: {atzmai}")
             
             # נשכפל את השורה האחרונה ונשנה רק את הספרות
             new_line = last_line
@@ -1189,30 +1189,30 @@ class ModernFuelScraper:
                     break
 
             if existing_index is not None:
-                print(f"\n📝 מעדכן שורה קיימת עם התאריך {new_date}:")
+                print(f"\nUpdating existing line for date {new_date}:")
                 print(f"   {new_line}")
                 ending = '\n' if lines[existing_index].endswith('\n') else ''
                 lines[existing_index] = new_line + ending
             else:
-                print(f"\n📝 שורה חדשה שתתווסף:")
+                print(f"\nNew line to append:")
                 print(f"   {new_line}")
                 if lines and not lines[-1].endswith('\n'):
                     lines[-1] = lines[-1] + '\n'
                 lines.append(new_line + '\n')
             
             # כתיבת הקובץ המעודכן לתיקייה היעד
-            print("\n💾 כותב קובץ מעודכן לתיקייה המקומית...")
-            print(f"   סה\"כ שורות בקובץ החדש: {len(lines)}")
+            print("\nWriting updated file to local folder...")
+            print(f"   Total lines in new file: {len(lines)}")
             with open(par_dlk_output_path, 'w', encoding='cp862') as f:
                 f.writelines(lines)
             
-            print(f"\n✅✅✅ קובץ par_dlk.dat עודכן בהצלחה! ✅✅✅")
-            print(f" נקרא מ: {par_dlk_source_path}")
-            print(f" נשמר ב: {par_dlk_output_path}")
+            print(f"\nOK: par_dlk.dat updated successfully")
+            print(f"Read from: {par_dlk_source_path}")
+            print(f"Saved to: {par_dlk_output_path}")
             print("="*60 + "\n")
             
         except Exception as e:
-            print(f"\n❌❌❌ שגיאה בעדכון par_dlk.dat: {str(e)} ❌❌❌")
+            print(f"\nERROR: failed to update par_dlk.dat: {str(e)}")
             import traceback
             traceback.print_exc()
             print("="*60 + "\n")

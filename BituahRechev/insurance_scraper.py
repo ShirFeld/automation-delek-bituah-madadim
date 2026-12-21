@@ -164,7 +164,7 @@ class InsuranceScraper:
             )
             date = driver.find_element(By.ID, "insurance_date").get_attribute("value") or ""
             cookies = driver.get_cookies()
-            print(f"WAF cookies נקלטו ({len(cookies)}), תאריך ביטוח: {date}")
+            print(f"WAF cookies captured ({len(cookies)}), insurance date: {date}")
             return date.strip(), cookies
         finally:
             try:
@@ -187,7 +187,7 @@ class InsuranceScraper:
             try:
                 insurance_date, cookies = self._bootstrap_waf_cookies()
             except Exception as e:
-                print(f"ERROR: לא ניתן לפתוח דפדפן לאימות האתר: {e}")
+                print(f"ERROR: Could not open browser for site verification: {e}")
                 return False
 
             last_error = None
@@ -201,10 +201,10 @@ class InsuranceScraper:
                 self.session = session
                 self._session_kind = "curl_cffi" if impersonate else "requests"
                 self.insurance_date = insurance_date or self._parse_insurance_date("")
-                print(f"HTTP session מוכן ({self._session_kind}), תאריך ביטוח: {self.insurance_date}")
+                print(f"HTTP session ready ({self._session_kind}), insurance date: {self.insurance_date}")
                 return True
 
-            print(f"ERROR: לא ניתן לפתוח חיבור HTTP לאתר הביטוח: {last_error}")
+            print(f"ERROR: Could not open HTTP connection to the insurance site: {last_error}")
             return False
 
     def _parse_insurance_date(self, html):
@@ -394,24 +394,24 @@ class InsuranceScraper:
                 price = self._extract_harel_price_from_html(html)
                 if price is not None:
                     return price
-                last_error = "לא נמצא מחיר הראל"
+                last_error = "no Harel price in results table"
             except Exception as e:
                 last_error = e
                 http = None
                 if _is_waf_error(e):
-                    print("WAF פג, מרענן cookies...")
+                    print("WARNING: WAF cookies expired, refreshing...")
                     if self._ensure_session(force=True):
                         sheet_id = payload.get("sheet_id")
                         if sheet_id:
                             try:
                                 self._switch_sheet(sheet_id)
                             except Exception as switch_error:
-                                print(f"WARNING: החלפת סוג רכב אחרי רענון נכשלה: {switch_error}")
+                                print(f"WARNING: Switching vehicle type after refresh failed: {switch_error}")
                         http = self.session
                         continue
             if attempt < attempts:
-                print(f"ניסיון {attempt}/{attempts} נכשל ({last_error}), מנסה שוב...")
-        print(f"ERROR: לא נמצא מחיר הראל: {last_error}")
+                print(f"WARNING: Attempt {attempt}/{attempts} failed ({last_error}), retrying...")
+        print(f"ERROR: Harel price not found: {last_error}")
         return None
 
     def _all_jobs(self):
@@ -476,9 +476,9 @@ class InsuranceScraper:
                 price = self._quote_harel(job["payload"], session=self.session)
                 self._store_job_price(insurance_data, job, price)
                 if price is not None:
-                    print(f"OK {job['label']}: {price}")
+                    print(f"OK: {job['label']}: {price}")
                 else:
-                    print(f"FAIL {job['label']}")
+                    print(f"ERROR: No price for {job['label']}")
                 if display_callback:
                     status = f"{price} ₪" if price is not None else "נכשל"
                     display_callback(f"{completed}/{len(kind_jobs)} {job['label']}: {status}")
@@ -507,7 +507,7 @@ class InsuranceScraper:
             if not missing:
                 break
             msg = f"ניסיון חוזר {round_num}/{max_rounds} - חסרים {len(missing)} מחירים..."
-            print(msg)
+            print(f"WARNING: Retry {round_num}/{max_rounds} - {len(missing)} prices missing...")
             if display_callback:
                 display_callback(msg)
             retry_data = self._run_jobs(missing, display_callback=display_callback)
@@ -605,7 +605,7 @@ class InsuranceScraper:
 
             if not has_sufficient_insurance_data(insurance_data):
                 msg = f"לא נשלפו נתונים כלל ({scraped_count}/37) - לא יוצרים קבצים"
-                print(f"WARNING: {msg}")
+                print(f"WARNING: No data scraped ({scraped_count}/37) - not creating files")
                 if display_callback:
                     display_callback(f"WARNING: {msg}")
                 if update_callback:
@@ -616,7 +616,7 @@ class InsuranceScraper:
 
             if require_complete and scraped_count < 37:
                 msg = f"נתונים חלקיים ({scraped_count}/37) - לא יוצרים קבצים, מחכים לניסיון הבא"
-                print(f"WARNING: {msg}")
+                print(f"WARNING: Partial data ({scraped_count}/37) - not creating files, waiting for next attempt")
                 if display_callback:
                     display_callback(f"WARNING: {msg}")
                 results['incomplete'] = True
@@ -625,7 +625,7 @@ class InsuranceScraper:
 
             if scraped_count < 37:
                 msg = f"נתונים חלקיים ({scraped_count}/37) - יוצרים KNE ו-par_rech בכל זאת"
-                print(f"WARNING: {msg}")
+                print(f"WARNING: Partial data ({scraped_count}/37) - creating KNE and par_rech anyway")
                 if display_callback:
                     display_callback(f"WARNING: {msg}")
                 results['partial_data'] = True
@@ -677,7 +677,7 @@ class InsuranceScraper:
                 update_callback(f"הושלם: {results['total_success']}/37{suffix}")
             
         except Exception as e:
-            print(f"שגיאה בשליפה מקיפה: {e}")
+            print(f"ERROR: Full scrape failed: {e}")
             import traceback
             traceback.print_exc()
             results['error'] = str(e)
@@ -757,9 +757,9 @@ class InsuranceScraper:
             # יצירת התיקיות אם לא קיימות
             try:
                 os.makedirs(save_path, exist_ok=True)
-                print(f"תיקייה מוכנה: {save_path}")
+                print(f"Folder ready: {save_path}")
             except Exception as e:
-                print(f"שגיאה ביצירת תיקייה: {e}")
+                print(f"ERROR: Could not create folder: {e}")
                 return None
             
             # תאריך עתידי - לשימוש בתוך הטבלה ולשם הקובץ (החודש הבא, כמו par_rech)
@@ -771,17 +771,17 @@ class InsuranceScraper:
             # מחיקת קובץ קיים אם קיים
             if os.path.exists(image_path):
                 os.remove(image_path)
-                print(f"🗑️ מחק קובץ תמונה קיים: {image_path}")
+                print(f"Deleted existing image file: {image_path}")
             
-            print(f"📁 שם קובץ תמונה: {target_month_code}.jpg (חודש הבא)")
-            print(f"📅 תאריך בטבלה: {effective_date_str} (חודש עתידי)")
+            print(f"Image file name: {target_month_code}.jpg (next month)")
+            print(f"Table date: {effective_date_str} (next month)")
 
             tables = prepare_all_tables_data(effective_date_str, insurance_data or {})
             
             # בדיקה שיש נתונים לפחות בטבלה אחת
             has_data = any(len(data['rows']) > 0 for data in tables.values())
             if not has_data:
-                print("⚠️ אין נתונים ליצירת תמונה - יוצר תמונה עם הודעת 'אין נתונים'")
+                print("WARNING: No data for the image - creating an image with a 'no data' message")
             
             fig, axes = plt.subplots(1, 3, figsize=(20, 8))
             for ax, name in zip(axes, ['tblBituachHovaPrati_edit','tblBituachHovaMishari_edit','tblBituachHova_edit']):
@@ -794,10 +794,10 @@ class InsuranceScraper:
                     ax.text(0.5, 0.5, 'אין נתונים', ha='center', va='center', fontsize=14)
                 ax.set_xlim(ax.get_xlim()[::-1]); ax.axis('off')
             plt.tight_layout(); plt.savefig(image_path, dpi=300, bbox_inches='tight', format='jpg'); plt.close()
-            print(f"✅ תמונה נשמרה: {image_path}")
+            print(f"OK: Image saved: {image_path}")
             return image_path
         except Exception as e:
-            print(f"❌ שגיאה ביצירת תמונה: {e}")
+            print(f"ERROR: Failed to create image: {e}")
             import traceback
             traceback.print_exc()
             return None
@@ -813,7 +813,7 @@ class InsuranceScraper:
             
             return create_insurance_files(save_path, insurance_data)
         except Exception as e:
-            print(f"❌ שגיאה ביצירת MDB: {e}")
+            print(f"ERROR: Failed to create MDB: {e}")
             import traceback
             traceback.print_exc()
             return None
@@ -822,18 +822,18 @@ class InsuranceScraper:
         """עדכון קובץ par_rech.dat עם נתוני ביטוח חדשים. מחזיר True בהצלחה."""
         try:
             print("\n" + "=" * 60)
-            print("מתחיל עדכון par_rech.dat")
+            print("Starting par_rech.dat update")
             print("=" * 60)
 
             mdb = _import_mdb_module()
             if mdb.count_scraped_insurance_prices(insurance_data) < 1:
-                print("WARNING: אין נתונים לעדכון par_rech.dat")
+                print("WARNING: No data to update par_rech.dat")
                 return False
 
             # נתיב קריאה - מהשרת, עם fallback לקובץ מקומי (העדכני ביותר)
             par_rech_source_path = config.BITUAH_RECHEV_PARAM_SOURCE_FILE
             local_par_rech = os.path.join(config.BITUAH_RECHEV_OUTPUT_PATH, "par_rech.dat")
-            print(f"נתיב מקור (קריאה): {par_rech_source_path}")
+            print(f"Source path (read): {par_rech_source_path}")
 
             def _last_00012_date(path):
                 if not os.path.exists(path):
@@ -849,35 +849,35 @@ class InsuranceScraper:
             local_date = _last_00012_date(local_par_rech)
             if local_date and (not server_date or local_date > server_date):
                 par_rech_source_path = local_par_rech
-                print(f"משתמש בקובץ מקומי (עדכני יותר: {local_date}): {par_rech_source_path}")
+                print(f"Using local file (newer: {local_date}): {par_rech_source_path}")
             elif os.path.exists(par_rech_source_path):
-                print(f"משתמש בקובץ מהשרת (תאריך אחרון: {server_date})")
+                print(f"Using server file (last date: {server_date})")
             
             # נתיב כתיבה - לתיקייה המקומית
             par_rech_output_path = local_par_rech
-            print(f"נתיב יעד (כתיבה): {par_rech_output_path}")
+            print(f"Target path (write): {par_rech_output_path}")
             
             if not os.path.exists(par_rech_source_path):
-                print(f"WARNING: קובץ מקור לא נמצא בשרת: {config.BITUAH_RECHEV_PARAM_SOURCE_FILE}")
+                print(f"WARNING: Source file not found on server: {config.BITUAH_RECHEV_PARAM_SOURCE_FILE}")
                 if os.path.exists(local_par_rech):
                     par_rech_source_path = local_par_rech
-                    print(f"משתמש בקובץ מקומי כמקור: {par_rech_source_path}")
+                    print(f"Using local file as source: {par_rech_source_path}")
                 else:
-                    print("ERROR: לא נמצא par_rech.dat לא בשרת ולא מקומית")
+                    print("ERROR: par_rech.dat not found on server or locally")
                     return False
             
-            print("קובץ par_rech.dat נמצא במקור")
+            print("par_rech.dat found at source")
             
             # קריאת הקובץ מהמקור
-            print("📖 קורא את הקובץ מהשרת...")
+            print("Reading source file...")
             with open(par_rech_source_path, 'r', encoding='cp862') as f:
                 lines = f.readlines()
             
             if not lines:
-                print("ERROR: קובץ par_rech.dat ריק")
+                print("ERROR: par_rech.dat is empty")
                 return False
             
-            print(f"נמצאו {len(lines)} שורות בקובץ")
+            print(f"Found {len(lines)} lines in file")
             
             # מציאת השורה האחרונה שמתחילה ב-00012:
             last_00012_line = None
@@ -888,27 +888,27 @@ class InsuranceScraper:
                     last_00012_index = i
             
             if not last_00012_line:
-                print("ERROR: לא נמצאה שורה שמתחילה ב-00012:")
+                print("ERROR: No line starting with 00012: found")
                 return False
             
-            print(f"נמצאה שורה אחרונה ב-00012 (שורה {last_00012_index + 1})")
-            print(f"📄 שורה: {last_00012_line[:80]}...")
+            print(f"Found last 00012 line (line {last_00012_index + 1})")
+            print(f"Line: {last_00012_line[:80]}...")
             
             # קביעת תאריך חדש (חודש הבא) - אותה לוגיקה כמו KNE/MDB
             next_month, _, _ = mdb.get_bituah_effective_dates()
             new_date = f"{next_month.strftime('%y/%m')}"
-            print(f"תאריך חדש: {new_date}")
+            print(f"New date: {new_date}")
 
             # פיצול השורה לפי :
             parts = last_00012_line.split(':')
 
             if len(parts) < 45:
-                print(f"ERROR: מבנה שורה לא תקין, יש רק {len(parts)} חלקים")
+                print(f"ERROR: Invalid line format, only {len(parts)} parts")
                 return False
 
             replace_existing = parts[1].strip() == new_date
             if replace_existing:
-                print(f"WARNING: שורת 00012 לחודש {new_date} כבר קיימת - מעדכן במקום")
+                print(f"WARNING: 00012 line for {new_date} already exists - updating in place")
             
             # פונקציה עזר לשמירת פורמט הרווחים
             def format_value_preserve_spaces(original_part, new_value):
@@ -928,13 +928,13 @@ class InsuranceScraper:
             engine_sizes_order = ['עד 1050', 'מ-1051 עד 1550', 'מ-1551 עד 2050', 'מ-2051 ומעלה']
             
             part_index = 2  # מתחיל אחרי התאריך
-            print("\n💰 מעדכן נתוני רכב פרטי:")
+            print("\nUpdating private vehicle data:")
             for age_group in age_groups_order:
                 age_value = age_group.split('-')[0]  # 17, 21, 24, 30, 40, 50
                 parts[part_index] = format_value_preserve_spaces(parts[part_index], age_value)
                 part_index += 1
                 
-                print(f"   🚗 קבוצת גיל {age_group}:")
+                print(f"   Age group {age_group}:")
                 for engine_size in engine_sizes_order:
                     price = private_data.get(age_group, {}).get(engine_size)
                     if price:
@@ -947,13 +947,13 @@ class InsuranceScraper:
             commercial_age_groups_order = ['17-20', '21-23', '24-39', '40-49', '50- ומעלה']
             weight_categories_order = ['עד 4000 (כולל)', 'מעל 4000']
             
-            print("\n🚛 מעדכן נתוני רכב מסחרי:")
+            print("\nUpdating commercial vehicle data:")
             for age_group in commercial_age_groups_order:
                 age_value = age_group.split('-')[0]  # 17, 21, 24, 40, 50
                 parts[part_index] = format_value_preserve_spaces(parts[part_index], age_value)
                 part_index += 1
                 
-                print(f"   🚚 קבוצת גיל {age_group}:")
+                print(f"   Age group {age_group}:")
                 for weight in weight_categories_order:
                     price = commercial_data.get(age_group, {}).get(weight)
                     if price:
@@ -965,7 +965,7 @@ class InsuranceScraper:
             special_data = insurance_data.get('special_vehicle', {})
             special_types_order = ['Nigrar', 'Handasi', 'Agricalture']
             
-            print("\n🚜 מעדכן נתוני רכב מיוחד:")
+            print("\nUpdating special vehicle data:")
             for special_type in special_types_order:
                 price = special_data.get(special_type)
                 if price:
@@ -976,33 +976,33 @@ class InsuranceScraper:
             # בניית השורה החדשה
             new_line = ':'.join(parts)
             
-            print(f"\nשורה מעודכנת:")
+            print(f"\nUpdated line:")
             print(f"   {new_line[:100]}...")
             
-            print("\nכותב קובץ מעודכן לתיקייה המקומית...")
+            print("\nWriting updated file to the local folder...")
             if replace_existing:
                 lines[last_00012_index] = new_line + '\n'
-                print(f"   מחליף שורה קיימת במיקום {last_00012_index + 1}")
+                print(f"   Replacing existing line at position {last_00012_index + 1}")
             else:
                 if last_00012_index >= 0 and last_00012_index < len(lines):
                     if not lines[last_00012_index].endswith('\n'):
                         lines[last_00012_index] = lines[last_00012_index] + '\n'
                 lines.insert(last_00012_index + 1, new_line + '\n')
-                print(f"   מוסיף שורה חדשה במיקום {last_00012_index + 2}")
-                print(f"   סה\"כ שורות בקובץ החדש: {len(lines)}")
+                print(f"   Inserting new line at position {last_00012_index + 2}")
+                print(f"   Total lines in new file: {len(lines)}")
             
             # כתיבת הקובץ המעודכן לתיקייה היעד
             with open(par_rech_output_path, 'w', encoding='cp862') as f:
                 f.writelines(lines)
             
-            print(f"קובץ par_rech.dat עודכן בהצלחה")
-            print(f"נקרא מ: {par_rech_source_path}")
-            print(f"נשמר ב: {par_rech_output_path}")
+            print(f"OK: par_rech.dat updated successfully")
+            print(f"Read from: {par_rech_source_path}")
+            print(f"Saved to: {par_rech_output_path}")
             print("=" * 60 + "\n")
             return True
             
         except Exception as e:
-            print(f"ERROR: שגיאה בעדכון par_rech.dat: {str(e)}")
+            print(f"ERROR: Failed to update par_rech.dat: {str(e)}")
             import traceback
             traceback.print_exc()
             print("=" * 60 + "\n")
