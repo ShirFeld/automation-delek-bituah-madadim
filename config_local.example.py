@@ -20,3 +20,12 @@ SRV_DOWNLOAD_URL = "http://server/path/to/srvfiles.xml"
 
 # כתובת לקבלת המיילים של הבדיקה היומית
 AUTO_CHECK_NOTIFY_EMAIL = "name@example.com"
+
+# הזנת מדדים, בנייה והעלאה של קובץ העדכון
+ENTRY_APP_NAME = "Entry app"
+ENTRY_APP_EXE = r"P:\path\to\entry_app.exe"
+RELEASE_NAME = "RELEASE"
+RELEASE_TOOL_EXE = r"C:\path\to\release_tool.exe"
+RELEASE_TOOL_CONFIG = r"C:\path\to\release_tool.config"
+RELEASE_OUTPUT_PATH = r"C:\path\to\output"
+RELEASE_DATA_FILE = "release.dat"

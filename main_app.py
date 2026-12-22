@@ -17,6 +17,9 @@ app_logging.setup()
 
 import config
 
+APP = config.ENTRY_APP_NAME
+RELEASE = config.RELEASE_NAME
+
 
 def _hide_chromedriver_console():
     """בלי חלון CMD לתוכנה, chromedriver היה מקפיץ חלון שחור משלו — מסתירים אותו"""
@@ -47,6 +50,8 @@ from Madadim.madadim_scraper import MadadimScraper
 
 # כל כמה זמן לבדוק שוב אם הלמ"ס העלתה את כל המדדים
 MADADIM_RECHECK_SECONDS = 120
+# כל כמה זמן לבדוק שוב את BLS (כל בדיקה פותחת Chrome)
+MADADIM_BLS_RECHECK_SECONDS = 120
 
 # צבעי העיצוב
 COLORS = {
@@ -586,6 +591,20 @@ class MainApplication:
             actions, "שלוף את כל המדדים", command=self.fetch_all_madadim)
         self.madadim_fetch_button.pack(side='right')
 
+        # המשך מקובץ קיים — למשל אחרי שהתהליך נעצר באמצע
+        self.madadim_continue_button = RButton(
+            actions, text=f"המשך מהקובץ הקיים ל-{APP}", font=self.fonts['button'], height=44, width=240,
+            corner_radius=10, fg_color=COLORS['neutral'], hover_color=COLORS['neutral_hover'],
+            text_color=COLORS['text'], command=self.continue_madadim_entry,
+        )
+        self.madadim_continue_button.pack(side='right', padx=(0, 10))
+
+        RButton(
+            actions, text=f"סיסמת {APP}", font=self.fonts['button'], height=44, width=130,
+            corner_radius=10, fg_color=COLORS['neutral'], hover_color=COLORS['neutral_hover'],
+            text_color=COLORS['text'], command=self.save_entry_login,
+        ).pack(side='right', padx=(0, 10))
+
         # כפתור ביטול ההמתנה — מוצג רק כשמחכים שהלמ"ס תעלה את כל המדדים
         self.madadim_cancel_button = RButton(
             actions, text="הפסק המתנה", font=self.fonts['button'], height=44, width=150,
@@ -602,7 +621,8 @@ class MainApplication:
         self.make_text_label(
             self.results_frame,
             "לחצי על \"שלוף את כל המדדים\". אם הלמ\"ס עוד לא העלתה את כל המדדים, "
-            "התוכנה תחכה ותבדוק שוב אוטומטית.",
+            "התוכנה תחכה ותבדוק שוב אוטומטית.\n"
+            f"כשכל הערכים קיימים ממשיכים להזנה ל-{APP} ול-{RELEASE} — ושום דבר לא נשמר או עולה בלי אישור שלך.",
             COLORS['text_secondary'],
         ).pack(fill='x', padx=8, pady=8)
         return page
@@ -611,21 +631,135 @@ class MainApplication:
         self.make_text_label(self.results_frame, text, color,
                              font=font or self.fonts['text']).pack(fill='x', padx=8, pady=6)
 
-    def fetch_all_madadim(self):
-        """שליפת כל המדדים (ברקע כדי שלא יקפיא את הממשק)"""
+    def _start_madadim(self, message):
+        """מנקה את התוצאות ונועל את הכפתורים. False אם כבר רץ תהליך."""
         if getattr(self, '_madadim_running', False):
-            return
-
+            return False
         for widget in self.results_frame.winfo_children():
             widget.destroy()
-
-        self._madadim_status_label = self.make_text_label(
-            self.results_frame, "מתחיל שליפת כל המדדים...")
+        self._madadim_status_label = self.make_text_label(self.results_frame, message)
         self._madadim_status_label.pack(fill='x', padx=8, pady=8)
-
         self._madadim_running = True
         self._madadim_cancel = threading.Event()
-        self.madadim_fetch_button.configure(state='disabled', text="שולף מדדים...")
+        self.madadim_fetch_button.configure(state='disabled')
+        self.madadim_continue_button.configure(state='disabled')
+        return True
+
+    def _finish_madadim(self):
+        self._madadim_running = False
+        self.madadim_cancel_button.pack_forget()
+        self.madadim_fetch_button.configure(state='normal', text="שלוף את כל המדדים")
+        self.madadim_continue_button.configure(state='normal')
+
+    def _madadim_wait(self, seconds):
+        """המתנה עם כפתור "הפסק המתנה". True אם המשתמשת הפסיקה."""
+        self.root.after(0, lambda: (
+            self.madadim_fetch_button.configure(text="ממתין למדדים..."),
+            self.madadim_cancel_button.pack(side='right', padx=(0, 10)),
+        ))
+        stopped = self._madadim_cancel.wait(seconds)
+        self.root.after(0, lambda: (
+            self.madadim_cancel_button.pack_forget(),
+            self.madadim_fetch_button.configure(text="שולף מדדים..."),
+        ))
+        return stopped
+
+    @staticmethod
+    def _message_box(title, text, flags):
+        """הודעה מעל כל החלונות (גם מעל תוכנת ההזנה), מימין לשמאל. אפשר לקרוא מכל thread."""
+        import win32api
+        import win32con
+        return win32api.MessageBox(
+            0, text, title,
+            flags | win32con.MB_TOPMOST | win32con.MB_SETFOREGROUND | win32con.MB_RIGHT | win32con.MB_RTLREADING)
+
+    def _madadim_confirm(self, title, text, ok_cancel=False):
+        import win32con
+        if ok_cancel:
+            return self._message_box(title, text, win32con.MB_OKCANCEL | win32con.MB_ICONINFORMATION) == win32con.IDOK
+        # ברירת המחדל היא "לא", כדי ש-Enter בטעות לא ישמור לפרודקשן
+        return self._message_box(title, text, win32con.MB_YESNO | win32con.MB_ICONQUESTION
+                                 | win32con.MB_DEFBUTTON2) == win32con.IDYES
+
+    def save_entry_login(self):
+        """שמירה חד-פעמית של הכניסה ל-תוכנת ההזנה ב-Windows Credential Manager (לא בקובץ ולא בלוג)"""
+        from tkinter import messagebox, simpledialog
+        from Madadim import entry_window
+        user = simpledialog.askstring(f"כניסה ל-{APP}", "שם משתמש:", parent=self.root)
+        if not user:
+            return
+        password = simpledialog.askstring(f"כניסה ל-{APP}", "סיסמה:", show="*", parent=self.root)
+        if not password:
+            return
+        entry_window.save_login(user.strip(), password)
+        messagebox.showinfo(f"כניסה ל-{APP}", f"נשמר. מעכשיו הכניסה ל-{APP} תהיה אוטומטית.", parent=self.root)
+
+    def continue_madadim_entry(self):
+        """הזנה ל-תוכנת ההזנה ו-קובץ העדכון מקובץ ה-TXT שכבר קיים"""
+        if not self._start_madadim("קורא את קובץ המדדים..."):
+            return
+
+        def task():
+            try:
+                self._run_madadim_flow(MadadimScraper().get_file_path())
+            finally:
+                self.root.after(0, self._finish_madadim)
+
+        threading.Thread(target=task, daemon=True).start()
+
+    def _run_madadim_flow(self, txt_path):
+        """TXT → תוכנת ההזנה → קובץ העדכון. רץ ב-thread של הרקע, ובסוף מציג הודעה ושולח מייל."""
+        import win32con
+        from Madadim import madadim_flow
+
+        stage = {'text': ""}
+
+        def status(msg):
+            stage['text'] = msg
+            print(f"Indices flow: {msg}")
+            self.root.after(0, lambda: self._madadim_result(msg))
+
+        try:
+            uploaded, indices = madadim_flow.run(txt_path, self._madadim_confirm, status)
+            if uploaded:
+                title = f"המדדים של {indices.period} הוזנו ועלו ללקוחות"
+            else:
+                title = f"המדדים של {indices.period} הוזנו, אבל {RELEASE} לא הועלה (לא אישרת)"
+            lines, color, icon = indices.lines(), COLORS['success' if uploaded else 'warning'], win32con.MB_ICONINFORMATION
+        except Exception as e:
+            if not isinstance(e, madadim_flow.EntryStopped):
+                traceback.print_exc()
+            title = "התהליך נעצר"
+            lines = [str(e), f"השלב האחרון: {stage['text']}"]
+            color, icon = COLORS['error'], win32con.MB_ICONERROR
+            print(f"ERROR: Indices flow stopped: {e}")
+
+        self.root.after(0, lambda: self._madadim_result(title, color, self.fonts['card_title']))
+        if color == COLORS['error']:
+            self.root.after(0, lambda: self._madadim_result("\n".join(lines), color))
+        try:
+            self._send_madadim_email(title, lines)
+        except Exception as e:
+            print(f"WARNING: could not send the indices email: {e}")
+            lines = lines + ["", "המייל לא נשלח (בדקי ש-Outlook פתוח)."]
+        self._message_box("מדדים", title + "\n\n" + "\n".join(lines), win32con.MB_OK | icon)
+
+    @staticmethod
+    def _send_madadim_email(title, lines):
+        import html
+        cwd = os.getcwd()
+        import auto_check  # מחליף את התיקייה הנוכחית בזמן הייבוא
+        os.chdir(cwd)
+        body = "<br>".join(html.escape(line).replace("\n", "<br>") for line in lines)
+        auto_check.send_email(
+            f"מדדים: {title}",
+            f'<div dir="rtl" style="font-family:Segoe UI,Arial;font-size:14px"><h3>{html.escape(title)}</h3>{body}</div>')
+
+    def fetch_all_madadim(self):
+        """שליפת כל המדדים (ברקע כדי שלא יקפיא את הממשק), ואז המשך ל-תוכנת ההזנה ול-קובץ העדכון"""
+        if not self._start_madadim("מתחיל שליפת כל המדדים..."):
+            return
+        self.madadim_fetch_button.configure(text="שולף מדדים...")
 
         def scrape_task():
             try:
@@ -643,7 +777,20 @@ class MainApplication:
                                  for name, code in scraper.cbs_indicators.items()}
                     missing_now = [name for name, value in available.items() if not value]
                     if not missing_now:
-                        break
+                        update_status("כל מדדי הלמ\"ס באתר! שולף אותם, ואחר כך את מדד BLS (Chrome)...")
+                        cbs_results, bls_value = scraper.scrape_all_cbs_indicators()
+                        # בלי BLS לא יוצרים קובץ ולא מזינים — מחכים שיופיע באחד משני האתרים
+                        if bls_value or scraper.missing_cbs_indicators(cbs_results):
+                            break
+                        next_check = (datetime.now() + timedelta(seconds=MADADIM_BLS_RECHECK_SECONDS)).strftime('%H:%M')
+                        update_status(
+                            "כל מדדי הלמ\"ס קיימים, אבל מדד ארה\"ב (BLS) עוד לא פורסם, גם לא באתר הגיבוי.\n"
+                            f"בודק שוב ב-{next_check}. לא ייווצר קובץ בלי כל הערכים. אל תסגרי את התוכנה."
+                        )
+                        if self._madadim_wait(MADADIM_BLS_RECHECK_SECONDS):
+                            update_status("ההמתנה הופסקה. אפשר ללחוץ שוב על הכפתור מתי שתרצי.")
+                            return
+                        continue
                     next_check = (datetime.now() + timedelta(seconds=MADADIM_RECHECK_SECONDS)).strftime('%H:%M')
                     missing_lines = "\n".join(f"• {name}" for name in missing_now)
                     update_status(
@@ -652,20 +799,10 @@ class MainApplication:
                         f"ממתין ובודק שוב כל {MADADIM_RECHECK_SECONDS // 60} דקות (בדיקה הבאה ב-{next_check}).\n"
                         "כשכל המדדים יעלו — השליפה תתחיל אוטומטית. אל תסגרי את התוכנה."
                     )
-                    self.root.after(0, lambda: (
-                        self.madadim_fetch_button.configure(text="ממתין למדדים..."),
-                        self.madadim_cancel_button.pack(side='right', padx=(0, 10)),
-                    ))
-                    if self._madadim_cancel.wait(MADADIM_RECHECK_SECONDS):
+                    if self._madadim_wait(MADADIM_RECHECK_SECONDS):
                         update_status("ההמתנה הופסקה. אפשר ללחוץ שוב על הכפתור מתי שתרצי.")
                         return
 
-                self.root.after(0, lambda: (
-                    self.madadim_cancel_button.pack_forget(),
-                    self.madadim_fetch_button.configure(text="שולף מדדים..."),
-                ))
-                update_status("כל מדדי הלמ\"ס באתר! שולף מדדים מ-API הלמ\"ס, ואחר כך מדד BLS (Chrome)...")
-                cbs_results, bls_value = scraper.scrape_all_cbs_indicators()
                 saved, missing = scraper.save_complete_cbs_file(cbs_results, bls_value)
 
                 def show_results():
@@ -677,17 +814,13 @@ class MainApplication:
                         results_text = "מדדים ששלפנו:\n"
                         for name, value in cbs_results.items():
                             results_text += f"• {name}: {value}\n"
-                        if bls_value:
-                            results_text += f"• Consumer Price Index (BLS): {bls_value}\n"
+                        results_text += f"• Consumer Price Index (BLS): {bls_value}\n"
                         self._madadim_result(results_text)
-                        if not bls_value:
-                            self._madadim_result("מדד BLS עדיין לא זמין — השדה נשאר ריק בקובץ.",
-                                                 COLORS['warning'])
                     elif missing:
                         missing_lines = "\n".join(f"• {name}" for name in missing)
                         self._madadim_result(
-                            f"הלמ\"ס עדיין לא סיימה להעלות את כל המדדים.\n"
-                            f"חסרים {len(missing)} מתוך {len(scraper.cbs_indicators)}:\n"
+                            f"עדיין אין את כל המדדים.\n"
+                            f"חסרים {len(missing)} מתוך {len(scraper.cbs_indicators) + 1}:\n"
                             f"{missing_lines}\n\n"
                             "לא נוצר קובץ. אפשר לנסות שוב מאוחר יותר.",
                             COLORS['error'],
@@ -700,6 +833,8 @@ class MainApplication:
                         app_logging.report_failure("Indices: could not fetch the indices")
 
                 self.root.after(0, show_results)
+                if saved:
+                    self._run_madadim_flow(scraper.get_file_path())
 
             except Exception as e:
                 traceback.print_exc()
@@ -711,11 +846,7 @@ class MainApplication:
                     self._madadim_result(f"שגיאה: {str(err)}", COLORS['error'])
                 self.root.after(0, show_error)
             finally:
-                def finish():
-                    self._madadim_running = False
-                    self.madadim_cancel_button.pack_forget()
-                    self.madadim_fetch_button.configure(state='normal', text="שלוף את כל המדדים")
-                self.root.after(0, finish)
+                self.root.after(0, self._finish_madadim)
 
         threading.Thread(target=scrape_task, daemon=True).start()
 

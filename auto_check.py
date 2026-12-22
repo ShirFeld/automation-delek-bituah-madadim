@@ -386,12 +386,11 @@ def check_madadim(auto_run):
     cbs_values, bls_value = scraper.scrape_all_cbs_indicators()
     saved, missing = scraper.save_complete_cbs_file(cbs_values, bls_value)
     if not saved:
-        return Result("madadim", WAITING, f"חסרים {len(missing)} מדדי למ\"ס ל-{period} — לא נוצר קובץ",
+        return Result("madadim", WAITING, f"חסרים {len(missing)} מדדים ל-{period} — לא נוצר קובץ",
                       [", ".join(missing)], key=f"{period}|{len(missing)}")
 
     lines = [f"{name}: {value}" for name, value in cbs_values.items()]
-    lines.append(f"Consumer Price Index (BLS): {bls_value}" if bls_value
-                 else "BLS: עדיין אין ערך — השדה נשאר ריק, אנסה שוב בבדיקות הבאות")
+    lines.append(f"Consumer Price Index (BLS): {bls_value}")
     lines.append(f"קובץ: {path}")
     return Result("madadim", UPDATED, f"הורדו מדדים ל-{period}", lines, key=f"{period}|{bool(bls_value)}")
 
