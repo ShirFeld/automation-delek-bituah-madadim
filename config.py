@@ -148,6 +148,16 @@ SRV_DOWNLOAD_URL = _setting("SRV_DOWNLOAD_URL", "")
 SRV_FILENAME = "srvfiles.xml"
 SRV_TIME = "12:00:00"
 
+# הזנת המדדים לתוכנת ההזנה, בנייה והעלאה של קובץ העדכון (Madadim/madadim_flow.py) — עובד מול הפרודקשן
+ENTRY_APP_NAME = _setting("ENTRY_APP_NAME", "תוכנת ההזנה")
+ENTRY_APP_EXE = _setting("ENTRY_APP_EXE", "")
+RELEASE_NAME = _setting("RELEASE_NAME", "קובץ העדכון")
+# הכלי שבונה ומעלה את קובץ העדכון, קובץ ההגדרות שלו, תיקיית הפלט ושם קובץ הנתונים שהוא כותב
+RELEASE_TOOL_EXE = _setting("RELEASE_TOOL_EXE", "")
+RELEASE_TOOL_CONFIG = _setting("RELEASE_TOOL_CONFIG", "")
+RELEASE_OUTPUT_PATH = _setting("RELEASE_OUTPUT_PATH", "")
+RELEASE_DATA_FILE = _setting("RELEASE_DATA_FILE", "")
+
 
 # פונקציות עזר
 

@@ -12,9 +12,9 @@ A Windows desktop app that collects fuel prices, compulsory car insurance rates 
 |---|---|---|
 | **Fuel prices** | Paz price list. Self-service 95 from Delekulator, then the Migdal API | Text file, Access database, updated DAT file |
 | **Compulsory insurance** | Capital Market Authority site: 37 scenarios (24 private, 10 commercial, 3 special) | Table image, Access database, updated DAT file |
-| **Indices** | CBS API (11 indices) and US BLS (CPI) | Monthly text file |
+| **Indices** | CBS API (11 indices) and US BLS (CPI) | Monthly text file, then guided entry and release ([see below](#monthly-indices-flow)) |
 
-- **Waits for the indices:** if CBS hasn't published all 11 indices yet, the app keeps checking every 2 minutes and fetches them as soon as they are all up. A button cancels the wait.
+- **Waits for the indices:** if CBS or BLS hasn't published every index yet, the app keeps checking every 2 minutes. No file is created until all the values exist. A button cancels the wait.
 - **Missing values stay empty:** a value that isn't found yet is never copied from an earlier row or invented.
 - **Daily check:** fuel and insurance are also checked automatically every morning ([see below](#daily-automatic-check)).
 
@@ -59,13 +59,27 @@ Output folders are set in `config_local.py`.
 
 ## Build the EXE
 
-Builds are named by date (`AutoDDMMYY`). Copy the latest spec (`Auto211226V3.spec`), change both `name=` values, then build:
+Builds are named by date (`AutoDDMMYY`). Copy the latest spec (`Auto221226.spec`), change both `name=` values, then build:
 
 ```powershell
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm Auto211226V3.spec
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm Auto221226.spec
 ```
 
 The app is in `dist\<name>\`. Keep the whole folder together and point the desktop shortcut to the EXE inside it. Rebuild after every change to the code.
+
+## Monthly indices flow
+
+Once every index is available, the app continues from the text file:
+
+1. **Check:** compares the values with a copy of the database and points out unusual changes from last month.
+2. **Fill:** opens the data entry program, signs in, types the values and reads them back.
+3. **Save:** the user reviews each screen and presses the save button. The app never presses it.
+4. **Build:** builds the release file and checks that its indices match the text file.
+5. **Release:** uploads only after the user confirms, then shows and emails a summary.
+
+Anything unexpected stops the flow. The **continue** button on the indices screen resumes from the existing text file and skips screens that were already saved. Keep hands off the mouse and keyboard while a screen is being filled.
+
+The sign-in is saved once from the app into Windows Credential Manager, never in a file or a log. Program names and paths are set in `config_local.py`.
 
 ## Daily automatic check
 
@@ -89,6 +103,7 @@ powershell -ExecutionPolicy Bypass -File .\install_schedule.ps1     # register t
 |---|---|
 | `main_app.py` | Desktop interface (CustomTkinter) |
 | `app_logging.py` | Log window feed and daily log files |
+| `Madadim/entry_window.py` · `Madadim/madadim_flow.py` | Monthly indices flow: guided entry, build and release |
 | `UpdateDelek/` · `BituahRechev/` · `Madadim/` | Fuel, insurance and indices collection |
 | `auto_check.py` · `kne_publisher.py` · `srv_updater.py` | Daily check and publishing to the monthly folder |
 | `config.py` · `config_local.example.py` | Settings |

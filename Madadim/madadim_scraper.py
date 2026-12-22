@@ -318,15 +318,16 @@ class MadadimScraper:
 
     def save_complete_cbs_file(self, cbs_values, bls_value=None):
         """
-        יוצר/מעדכן את קובץ ה-TXT רק אם כל 11 מדדי הלמ\"ס קיימים.
-        BLS אופציונלי ואינו חוסם יצירת קובץ.
+        יוצר/מעדכן את קובץ ה-TXT רק אם כל 11 מדדי הלמ\"ס וגם BLS קיימים.
         מחזיר (נשמר, רשימת_חסרים).
         """
         missing = self.missing_cbs_indicators(cbs_values)
+        if not bls_value:
+            missing.append("Consumer Price Index (BLS)")
         if missing:
             print(
-                f"ERROR: Missing {len(missing)} of {len(self.cbs_indicators)} "
-                f"CBS indices - no file created: {', '.join(missing)}"
+                f"ERROR: Missing {len(missing)} of {len(self.cbs_indicators) + 1} "
+                f"indices - no file created: {', '.join(missing)}"
             )
             return False, missing
 
@@ -582,7 +583,7 @@ if __name__ == "__main__":
         if bls_value:
             print(f"BLS index: {bls_value}")
     else:
-        print("ERROR: No file created - CBS has not published all indices yet")
+        print("ERROR: No file created - not all indices are published yet")
         for name in missing:
             print(f"  - Missing: {name}")
 
